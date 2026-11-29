@@ -588,7 +588,7 @@ body.offline .sheet.page { padding-top: var(--net-h); }
 .auth-brand { text-align: center; display: grid; justify-items: center; gap: 8px; }
 .auth-brand .brand-mark { width: 64px; height: 64px; }
 .auth-brand .brand { width: 100%; }
-.auth-brand .brand-name { font-size: 1.6rem; }
+.auth-brand .brand-name { font-size: clamp(1.25rem, 6.2vw, 1.6rem); flex-shrink: 0; max-width: calc(100% - 64px - 40px); }
 .auth-brand .brand-rule { flex-basis: 56px; }
 .auth-brand .tagline { color: var(--text-2); font-size: 1rem; }
 .auth-card { padding: 20px 18px 18px; }
