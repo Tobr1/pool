@@ -8,9 +8,14 @@
     "node": ">=22.13"
   },
   "scripts": {
-    "start": "node server/index.js",
+    "start": "node --env-file-if-exists=.env.local server/index.js",
     "demo": "node server/index.js --demo",
     "test": "node --test test/",
-    "backup": "node scripts/backup.js"
+    "backup": "node --env-file-if-exists=.env.local scripts/backup.js",
+    "import-sqlite": "node --env-file-if-exists=.env.local scripts/import-sqlite.js"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.2.17",
+    "pg": "^8.23.1"
   }
 }

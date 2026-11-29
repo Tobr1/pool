@@ -3,22 +3,22 @@ import * as api from '../api.js';
 import { html, openSheet, toast, moneyField, $ } from '../ui.js';
 import { icons } from '../icons.js';
 import { money, moneyInput, range, duration, plural, parseMoney, when } from '../format.js';
-import { appbar, poll, isAdmin } from '../store.js';
+import { appbar, pageHead, poll, isAdmin } from '../store.js';
 
 /** Métricas de un turno (se reutiliza en el detalle de turnos anteriores). */
 export function reportBlocks(r, { live, canEditOpening = false }) {
   return html`
     <section class="card metric-hero">
-      <div class="lbl">Dinero cobrado en el turno</div>
+      <div class="lbl">Cobrado en el turno</div>
       <div class="val">${money(r.collectedCents)}</div>
       <div class="muted small">${plural(r.paymentsCount, 'pago registrado', 'pagos registrados')}${r.refundsCount ? ` · ${plural(r.refundsCount, 'devolución', 'devoluciones')} (${money(r.refundsCents)})` : ''}</div>
     </section>
     <div class="metrics">
-      <div class="card metric"><div class="lbl">${icons.cash} Efectivo</div><div class="val">${money(r.cashCents)}</div></div>
-      <div class="card metric"><div class="lbl">${icons.pay} Transferencia</div><div class="val">${money(r.transferCents)}</div></div>
-      <div class="card metric"><div class="lbl">${icons.ball} Fichas vendidas</div><div class="val">${r.fichas}</div></div>
-      <div class="card metric"><div class="lbl">${icons.drink} Bebidas vendidas</div><div class="val">${r.bebidas}</div></div>
-      <div class="card metric"><div class="lbl">${icons.accounts} ${live ? 'Cuentas abiertas' : 'Abiertas al cierre'}</div><div class="val">${r.openAccounts.count}</div></div>
+      <div class="card metric"><div class="lbl">${icons.bills} Efectivo</div><div class="val">${money(r.cashCents)}</div></div>
+      <div class="card metric"><div class="lbl">${icons.transfer} Transferencia</div><div class="val">${money(r.transferCents)}</div></div>
+      <div class="card metric"><div class="lbl">${icons.ball8} Fichas vendidas</div><div class="val">${r.fichas}</div></div>
+      <div class="card metric"><div class="lbl">${icons.beer} Bebidas vendidas</div><div class="val">${r.bebidas}</div></div>
+      <div class="card metric"><div class="lbl">${icons.layers} ${live ? 'Cuentas abiertas' : 'Abiertas al cierre'}</div><div class="val">${r.openAccounts.count}</div></div>
       <div class="card metric ${r.openAccounts.pendingCents > 0 ? 'warn' : ''}"><div class="lbl">${icons.clock} Saldo pendiente</div><div class="val">${money(r.openAccounts.pendingCents)}</div></div>
     </div>
     <section class="card" style="margin-bottom:10px">
@@ -41,7 +41,7 @@ export function mount(root) {
   let seq = 0;
 
   root.innerHTML = html`${appbar({ title: 'Caja del turno' })}
-    <main class="view" id="content"><div class="empty"><div class="spinner" style="margin:auto"></div></div></main>
+    <main class="view" id="content">${pageHead({ title: 'Caja', sub: 'Cargando turno…' })}<div class="loading"><div class="spinner"></div></div></main>
     <div id="dock"></div>`.s;
   const content = $('#content', root);
 
@@ -77,26 +77,30 @@ export function mount(root) {
 
   function render() {
     if (!data) {
-      content.innerHTML = html`<div class="empty">${icons.alert}<p class="big">No se pudo cargar la caja</p><p>${err ?? ''}</p>
-        <p style="margin-top:12px"><button class="btn" data-c="reload">${icons.refresh} Reintentar</button></p></div>`.s;
+      content.innerHTML = html`${pageHead({ title: 'Caja' })}<div class="empty">${icons.alert}<p class="big">No se pudo cargar la caja</p><p>${err ?? ''}</p>
+        <button class="btn" data-c="reload">${icons.refresh} Reintentar</button></div>`.s;
       return;
     }
     const { shift, report } = data;
     const past = shifts.filter((x) => !x.isOpen);
     content.innerHTML = html`
+      ${pageHead({
+        kicker: shift ? 'Turno abierto' : 'Sin turno abierto',
+        title: 'Caja',
+        sub: shift ? `Desde ${when(shift.openedAt)} · ${shift.openedByName} · hace ${duration(shift.openedAt)}${shift.autoOpened ? ' · se abrió solo' : ''}` : 'Abrí el turno al empezar a atender.',
+      })}
       ${shift ? html`
-        <p class="muted small" style="margin:0 4px 10px">Turno abierto ${when(shift.openedAt)} por ${shift.openedByName} · hace ${duration(shift.openedAt)}${shift.autoOpened ? ' · abierto automáticamente' : ''}</p>
-        ${shift.autoOpened && shift.openingCashCents === 0 ? html`<div class="banner warn">${icons.cash}<div class="grow">Este turno se abrió solo. Si había efectivo en la caja, cargalo para que cuadre el efectivo esperado.</div>
+        ${shift.autoOpened && shift.openingCashCents === 0 ? html`<div class="banner warn">${icons.bills}<div class="grow">Este turno se abrió solo. Si había efectivo en la caja, cargalo para que cuadre el efectivo esperado.</div>
           <button class="btn" data-c="opening">Cargar</button></div>` : ''}
         ${reportBlocks(report, { live: true, canEditOpening: canEditOpening(shift) })}`
-      : html`<section class="card" style="padding:18px;margin-bottom:12px">
-          <p class="big" style="font-weight:700;font-size:1.1rem;margin-bottom:6px">No hay un turno abierto</p>
-          <p class="muted">Abrí el turno al empezar a atender. Si te olvidás, se abre solo con la primera carga, cobro o cierre de cuenta.</p>
-          ${data.openAccounts.count ? html`<p class="form-warn" style="margin:12px 0 0">Hay ${plural(data.openAccounts.count, 'cuenta abierta', 'cuentas abiertas')} del turno anterior con ${money(data.openAccounts.pendingCents)} pendiente. Siguen disponibles.</p>` : ''}
-        </section>`}
-      <h2 class="section-title">Turnos anteriores</h2>
+      : html`<div class="empty compact card" style="margin-bottom:12px">${icons.register}
+          <p class="big">No hay un turno abierto</p>
+          <p>Si te olvidás de abrirlo, se abre solo con la primera carga, cobro o cierre de cuenta.</p>
+          ${data.openAccounts.count ? html`<p class="form-warn" style="margin:14px 0 0;text-align:left">Hay ${plural(data.openAccounts.count, 'cuenta abierta', 'cuentas abiertas')} del turno anterior con ${money(data.openAccounts.pendingCents)} pendiente. Siguen disponibles.</p>` : ''}
+        </div>`}
+      <div class="section-head"><h2>Turnos anteriores</h2>${past.length ? html`<span class="aside">Cobrado</span>` : ''}</div>
       ${past.length ? html`<div class="card"><div class="rows">${past.map((x) => html`
-        <a class="row row-btn" href="#/caja/turno/${x.id}" style="text-decoration:none">
+        <a class="row row-btn" href="#/caja/turno/${x.id}">
           <div class="grow"><div class="title">${range(x.openedAt, x.closedAt)}</div><div class="sub">Abrió ${x.openedByName} · cerró ${x.closedByName}</div></div>
           <div class="amount">${money(x.collectedCents)}</div></a>`)}</div></div>
           ${hasMore ? html`<p style="margin-top:10px"><button class="btn btn-block" data-c="more">Ver turnos más viejos</button></p>` : ''}`
@@ -175,7 +179,7 @@ export function mount(root) {
   async function closeShift() {
     const requestId = api.newRequestId();
     const s = openSheet({ title: 'Cerrar turno', sub: `Desde ${when(data.shift.openedAt)}` });
-    s.setBody(html`<div class="empty" style="padding:20px 0"><div class="spinner" style="margin:auto"></div><p style="margin-top:10px">Actualizando cifras…</p></div>`);
+    s.setBody(html`<div class="loading"><div class="spinner"></div>Actualizando cifras…</div>`);
     s.setFoot(html`<div class="row2"><button class="btn" data-close>Cancelar</button>
       <button class="btn btn-primary" data-ok disabled>Cerrar turno</button></div>`);
     let shown = null; // cifras que el usuario está viendo y va a confirmar

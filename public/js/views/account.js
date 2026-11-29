@@ -1,7 +1,7 @@
 // Pantalla 2: detalle de una cuenta.
 import * as api from '../api.js';
 import { html, openSheet, toast, confirmSheet, runOp, $ } from '../ui.js';
-import { icons } from '../icons.js';
+import { icons, productIcon } from '../icons.js';
 import { money, time, when, plural, METHOD_LABEL, dateShort } from '../format.js';
 import { appbar, poll, isAdmin, goBack } from '../store.js';
 import { balanceInfo, addFicha, openVoidSheet } from './shared.js';
@@ -43,8 +43,9 @@ export function mount(root, { params, navigate }) {
 
   function render() {
     if (!d) {
-      content.innerHTML = html`<div class="empty">${icons.alert}<p class="big">${loadError?.status === 404 ? 'La cuenta no existe' : 'No se pudo cargar la cuenta'}</p>
-        <p>${loadError?.message ?? ''}</p><p style="margin-top:14px"><button class="btn" data-a="reload">${icons.refresh} Reintentar</button></p></div>`.s;
+        content.innerHTML = loadError ? html`<div class="empty">${icons.alert}<p class="big">${loadError.status === 404 ? 'La cuenta no existe' : 'No se pudo cargar la cuenta'}</p>
+        <p>${loadError.message ?? ''}</p><button class="btn" data-a="reload">${icons.refresh} Reintentar</button></div>`.s
+        : html`<div class="loading"><div class="spinner"></div>Cargando cuenta…</div>`.s;
       return;
     }
     const { account: a, totals: t } = d;
@@ -52,92 +53,121 @@ export function mount(root, { params, navigate }) {
     const b = balanceInfo(t.balanceCents, t.consumedCents);
 
     $('#bar', root).innerHTML = appbar({
-      title: a.name,
-      sub: open ? `Abierta ${when(a.openedAt)} · por ${a.openedByName}` : `Cerrada ${dateShort(a.closedAt)} ${time(a.closedAt)}`,
+      title: `Cuenta de ${a.name}`,
       back: open ? '#/' : '#/historial',
-      right: html`<button class="icon-btn" data-a="more" aria-label="Más acciones de la cuenta">${icons.edit}</button>`,
+      right: html`<button class="icon-btn" data-a="more" aria-label="Acciones de la cuenta">${icons.kebab}</button>`,
     }).s;
 
+    const tableCtl = open
+      ? html`<button class="badge-table ${a.table ? '' : 'no-table'}" data-a="edit-table" aria-label="${a.table ? `Mesa ${a.table}. Cambiar mesa` : 'Asignar mesa'}">${a.table ? `Mesa ${a.table}` : html`${icons.plus} Mesa`}</button>`
+      : (a.table ? html`<span class="badge-table">Mesa ${a.table}</span>` : '');
+
     content.innerHTML = html`
-      ${!open ? html`<div class="closed-banner">${icons.lock}<div>Cuenta cerrada por ${a.closedByName}. Solo consulta${isAdmin() ? ': podés reabrirla desde el lápiz si hay que corregir algo' : ''}.</div></div>` : ''}
-      <section class="card hero" aria-label="Totales de la cuenta">
-        <div class="hero-row">
-          ${open ? html`<button class="table-btn ${a.table ? 'has' : ''}" data-a="edit-table">${icons.table} ${a.table ? `Mesa ${a.table}` : 'Sin mesa · asignar'}</button>`
-            : (a.table ? html`<span class="chip chip-table">Mesa ${a.table}</span>` : '')}
-          <span class="chip">🎱 ${plural(t.fichas, 'ficha', 'fichas')}</span>
-        </div>
-        <div class="hero-balance ${b.cls}" aria-live="polite">
-          <div class="lbl">${b.label}</div>
-          <div class="amt">${b.amount}</div>
-        </div>
-        <div class="totals">
-          <div><div class="lbl">Total consumido</div><div class="val">${money(t.consumedCents)}</div></div>
-          <div><div class="lbl">Pagado</div><div class="val">${money(t.paidCents)}</div></div>
+      <div class="acc-hero">
+        <div class="grow"><h1>${a.name}</h1>
+          <p class="sub">${open ? `Abierta · ${when(a.openedAt)} · ${a.openedByName}` : `Cerrada · ${dateShort(a.closedAt)} ${time(a.closedAt)}`} · ${plural(t.fichas, 'ficha', 'fichas')}</p></div>
+        ${tableCtl}
+      </div>
+      ${!open ? html`<div class="closed-banner">${icons.lock}<div>Cuenta cerrada por ${a.closedByName}. Solo consulta${isAdmin() ? ': podés reabrirla desde ⋮ si hay que corregir algo' : ''}.</div></div>` : ''}
+      <section class="balance-panel ${b.cls}" aria-label="Totales de la cuenta">
+        <div class="bp-label">${b.label}</div>
+        <div class="bp-amount" aria-live="polite">${b.amount}</div>
+        <div class="bp-split">
+          <div><span>Consumido</span><strong>${money(t.consumedCents)}</strong></div>
+          <div><span>Pagado</span><strong>${money(t.paidCents)}</strong></div>
         </div>
       </section>
-      ${open && t.balanceCents === 0 && t.consumedCents > 0 ? html`<div class="banner ok">
-          ${icons.check}<div class="grow">Cuenta saldada. Puede seguir abierta para nuevos consumos.</div>
-          <button class="btn" data-a="close">Cerrar cuenta</button></div>` : ''}
-      ${t.balanceCents < 0 ? html`<div class="form-error">${icons.alert} Se cobró ${money(-t.balanceCents)} de más (por una anulación posterior al pago). La administradora debe corregir el pago para poder cerrar.</div>` : ''}
-      <div class="tabs" role="tablist">
+      ${open ? html`<div class="action-pair">
+          <button class="btn btn-primary btn-xl" data-a="ficha"><span class="ico-ring">${icons.ball8}</span>+ Ficha</button>
+          <button class="btn btn-primary btn-xl" data-a="drink"><span class="ico-ring">${icons.beer}</span>+ Bebida</button>
+        </div>` : ''}
+      ${open && t.balanceCents === 0 && t.consumedCents > 0 ? html`<div class="banner ok" style="margin-top:12px">
+          ${icons.check}<div class="grow">Cuenta saldada. Puede seguir abierta para nuevos consumos.</div></div>` : ''}
+      ${t.balanceCents < 0 ? html`<div class="form-error" style="margin-top:12px">${icons.alert} Se cobró ${money(-t.balanceCents)} de más (por una anulación posterior al pago). La administradora debe corregir el pago para poder cerrar.</div>` : ''}
+      <div class="tabs" role="tablist" aria-label="Detalle de la cuenta">
         ${tabBtn('resumen', 'Consumos')}${tabBtn('movimientos', 'Movimientos')}${tabBtn('pagos', `Pagos${d.payments.length ? ` (${d.payments.filter((p) => !p.voided).length})` : ''}`)}
       </div>
-      <section class="card" role="tabpanel">${tab === 'resumen' ? summaryPanel() : tab === 'movimientos' ? itemsPanel() : paymentsPanel()}</section>
+      <section class="tab-panel" role="tabpanel">${tab === 'resumen' ? summaryPanel() : tab === 'movimientos' ? itemsPanel() : paymentsPanel()}</section>
       ${!open ? html`<p style="margin-top:14px"><a class="btn btn-block" href="#/cuenta/${a.id}/resumen">${icons.receipt} Resumen para el cliente</a></p>` : ''}`.s;
 
-    $('#dock', root).innerHTML = open ? html`<div class="dock no-nav"><div class="dock-inner">
-        <button class="btn btn-primary btn-lg" style="flex:1.3 1 0" data-a="ficha">${icons.plus} Ficha</button>
-        <button class="btn btn-lg" data-a="drink">${icons.drink} Bebida</button>
-        <button class="btn btn-lg" data-a="pay" ${t.balanceCents > 0 ? '' : 'aria-disabled="true"'}>${icons.pay} Cobrar</button>
-      </div></div>`.s : html`<div class="dock no-nav"><div class="dock-inner">
-        <a class="btn btn-primary btn-lg btn-block" href="#/cuenta/${a.id}/resumen">${icons.share} Compartir resumen</a></div></div>`.s;
+    let dockBtn;
+    if (!open) dockBtn = html`<a class="btn btn-primary btn-lg btn-block" href="#/cuenta/${a.id}/resumen">${icons.share} Compartir resumen</a>`;
+    else if (t.balanceCents > 0) dockBtn = html`<button class="btn btn-primary btn-lg btn-block" data-a="pay">Cobrar <span class="amt">${money(t.balanceCents)}</span></button>`;
+    else if (t.balanceCents === 0 && t.consumedCents > 0) dockBtn = html`<button class="btn btn-lg btn-block" data-a="close">${icons.lock} Cerrar cuenta</button>`;
+    else dockBtn = html`<button class="btn btn-primary btn-lg btn-block" data-a="pay" aria-disabled="true">Cobrar · sin saldo pendiente</button>`;
+    $('#dock', root).innerHTML = html`<div class="dock"><div class="dock-inner">${dockBtn}</div></div>`.s;
   }
 
   const tabBtn = (key, label) => html`<button role="tab" aria-selected="${tab === key}" data-tab="${key}">${label}</button>`;
 
   function summaryPanel() {
     if (!d.summary.length) {
-      return html`<div class="empty" style="padding:28px 16px"><p class="big">Sin consumos todavía</p>
-        <p>${d.account.status === 'open' ? 'Tocá + Ficha o Bebida para empezar.' : ''}</p></div>`;
+      return html`<div class="empty compact">${icons.receipt}<p class="big">Sin consumos todavía</p>
+        <p>${d.account.status === 'open' ? 'Tocá + Ficha o + Bebida para empezar.' : ''}</p></div>`;
     }
-    return html`<div class="rows">${d.summary.map((g) => html`<div class="row">
-        <span class="qty-badge" aria-label="${g.quantity} unidades">${g.quantity}×</span>
-        <div class="grow"><div class="title">${g.productName}</div><div class="sub">${money(g.unitPriceCents)} c/u</div></div>
-        <div class="amount">${money(g.subtotalCents)}</div></div>`)}
-      </div><div class="total-line"><span>Total consumido</span><span class="num">${money(d.totals.consumedCents)}</span></div>`;
+    const open = d.account.status === 'open';
+    return html`<div class="rows">${d.summary.map((g) => html`<div class="row line-item">
+        <span class="li-ico">${productIcon(g)}</span>
+        <div class="grow"><div class="title">${g.productName}</div><div class="sub">${g.quantity} × ${money(g.unitPriceCents)}</div></div>
+        <div class="amount">${money(g.subtotalCents)}</div>
+        ${open ? html`<button class="icon-btn" data-group="${g.key}" aria-label="Ver o anular cargas de ${g.productName}">${icons.kebab}</button>` : ''}</div>`)}
+      </div><div class="total-line"><span>Total consumido</span><span class="num">${money(d.totals.consumedCents)}</span></div>
+      ${open ? html`<p class="hint list-hint">Para corregir una carga, tocá ⋮ o entrá en Movimientos.</p>` : ''}`;
   }
 
   function itemsPanel() {
-    if (!d.items.length) return html`<div class="empty" style="padding:28px 16px"><p>No hay movimientos.</p></div>`;
+    if (!d.items.length) return html`<div class="empty compact">${icons.list}<p class="big">Sin movimientos</p></div>`;
     const open = d.account.status === 'open';
     return html`<div class="rows">${[...d.items].reverse().map((i) => html`
       <button class="row row-btn ${i.voided ? 'voided' : ''}" data-item="${i.id}" ${open && !i.voided ? '' : 'aria-disabled="true"'}>
         <span class="qty-badge">${i.quantity}×</span>
         <div class="grow"><div class="title">${i.productName}</div>
           <div class="sub">${when(i.createdAt)} · ${money(i.unitPriceCents)} c/u · ${i.createdByName}</div>
-          ${i.voided ? html`<div class="sub" style="color:#ffb3b3">ANULADO ${when(i.voidedAt)} por ${i.voidedByName}: ${i.voidReason}</div>` : ''}
+          ${i.voided ? html`<div class="sub void">Anulado ${when(i.voidedAt)} por ${i.voidedByName}: ${i.voidReason}</div>` : ''}
         </div>
         <div class="amount">${money(i.subtotalCents)}</div>
       </button>`)}</div>
-      ${open ? html`<p class="hint" style="padding:10px 14px">Tocá un movimiento para anularlo.</p>` : ''}`;
+      ${open ? html`<p class="hint list-hint">Tocá un movimiento para anularlo.</p>` : ''}`;
   }
 
   function paymentsPanel() {
-    if (!d.payments.length) return html`<div class="empty" style="padding:28px 16px"><p>Todavía no se registraron pagos.</p></div>`;
+    if (!d.payments.length) return html`<div class="empty compact">${icons.pay}<p class="big">Sin pagos</p><p>Todavía no se registraron pagos.</p></div>`;
     const groups = new Map();
     d.payments.forEach((p) => groups.set(p.groupKey, (groups.get(p.groupKey) ?? 0) + 1));
     const canFix = isAdmin() && d.account.status === 'open';
     return html`<div class="rows">${[...d.payments].reverse().map((p) => html`
       <button class="row row-btn ${p.voided ? 'voided' : ''}" data-payment="${p.id}" ${canFix && !p.voided ? '' : 'aria-disabled="true"'}>
-        <span class="chip ${p.method === 'efectivo' ? 'chip-ok' : 'chip-table'}">${METHOD_LABEL[p.method]}</span>
-        <div class="grow"><div class="sub" style="margin:0">${when(p.createdAt)} · ${p.createdByName}${groups.get(p.groupKey) > 1 ? ' · cobro dividido' : ''}</div>
-          ${p.voided ? html`<div class="sub" style="color:#ffb3b3">ANULADO ${when(p.voidedAt)} por ${p.voidedByName}: ${p.voidReason}</div>` : ''}
+        <span class="li-ico">${p.method === 'efectivo' ? icons.bills : icons.transfer}</span>
+        <div class="grow"><div class="title">${METHOD_LABEL[p.method]}</div>
+          <div class="sub">${when(p.createdAt)} · ${p.createdByName}${groups.get(p.groupKey) > 1 ? ' · cobro mixto' : ''}</div>
+          ${p.voided ? html`<div class="sub void">Anulado ${when(p.voidedAt)} por ${p.voidedByName}: ${p.voidReason}</div>` : ''}
         </div>
         <div class="amount">${money(p.amountCents)}</div>
       </button>`)}</div>
       <div class="total-line"><span>Total pagado</span><span class="num">${money(d.totals.paidCents)}</span></div>
-      ${canFix ? html`<p class="hint" style="padding:0 14px 12px">Para corregir un pago, tocalo y anulalo con un motivo; después registrá el cobro correcto.</p>`
-        : (isAdmin() ? '' : html`<p class="hint" style="padding:0 14px 12px">Las correcciones de pagos las hace la administradora.</p>`)}`;
+      ${canFix ? html`<p class="hint list-hint">Para corregir un pago, tocalo y anulalo con un motivo; después registrá el cobro correcto.</p>`
+        : (isAdmin() ? '' : html`<p class="hint list-hint">Las correcciones de pagos las hace la administradora.</p>`)}`;
+  }
+
+  /** Cargas que forman una línea del resumen (mismo producto y precio), para anular una. */
+  function openGroup(key) {
+    const g = d.summary.find((x) => x.key === key);
+    if (!g || d.account.status !== 'open') return;
+    const list = d.items.filter((i) => !i.voided && `${i.productId ?? i.productName}|${i.unitPriceCents}` === key).reverse();
+    if (list.length === 1) { openItem(list[0].id); return; }
+    const s = openSheet({ title: g.productName, sub: `${g.quantity} × ${money(g.unitPriceCents)} · elegí la carga a anular` });
+    s.setBody(html`<div class="card"><div class="rows">${list.map((i) => html`
+      <button class="row row-btn" data-pick="${i.id}">
+        <span class="qty-badge">${i.quantity}×</span>
+        <div class="grow"><div class="title">${when(i.createdAt)}</div><div class="sub">Cargó ${i.createdByName}</div></div>
+        <div class="amount">${money(i.subtotalCents)}</div>
+      </button>`)}</div></div>`);
+    s.body.addEventListener('click', async (e) => {
+      const id2 = Number(e.target.closest('[data-pick]')?.dataset.pick);
+      if (!id2) return;
+      await s.close();
+      openItem(id2);
+    });
   }
 
   // ---------- Acciones ----------
@@ -218,6 +248,7 @@ export function mount(root, { params, navigate }) {
     s.setBody(html`<div class="menu-list">
       ${open ? html`<button data-m="edit">${icons.edit} Editar nombre o mesa</button>` : ''}
       <a href="#/cuenta/${a.id}/resumen">${icons.receipt} Resumen para el cliente</a>
+      ${open ? html`<button data-m="moves">${icons.list} Ver movimientos y correcciones</button>` : ''}
       ${open ? html`<button data-m="close">${icons.lock} Cerrar cuenta</button>` : ''}
       ${!open && isAdmin() ? html`<button data-m="reopen">${icons.undo} Reabrir cuenta (administradora)</button>` : ''}
     </div>`);
@@ -226,12 +257,14 @@ export function mount(root, { params, navigate }) {
       if (!m) return;
       await s.close();
       if (m === 'edit') openEdit();
+      if (m === 'moves') { tab = 'movimientos'; tabByAccount.set(id, tab); render(); $('.tabs', root)?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
       if (m === 'close') closeAccount();
       if (m === 'reopen') reopen();
     });
   }
 
-  async function closeAccount() {
+  /** `confirmed`: ya se confirmó en otro lado (interruptor "Cerrar cuenta al cobrar"). */
+  async function closeAccount({ confirmed = false } = {}) {
     const { totals: t, account: a } = d;
     if (t.balanceCents > 0) {
       toast(`No se puede cerrar: queda ${money(t.balanceCents)} pendiente. Cobrá primero.`, { type: 'error', action: 'Cobrar', onAction: pay, duration: 7000 });
@@ -242,7 +275,7 @@ export function mount(root, { params, navigate }) {
       return;
     }
     const version = a.version;
-    const ok = await confirmSheet({
+    const ok = confirmed || await confirmSheet({
       title: `Cerrar la cuenta de ${a.name}`,
       message: html`<div class="pay-summary">
         <div class="line"><span>Total consumido</span><strong>${money(t.consumedCents)}</strong></div>
@@ -281,14 +314,15 @@ export function mount(root, { params, navigate }) {
     openPayment(d, {
       presetCents,
       onSaved: set,
-      onCloseAccount: () => closeAccount(),
+      onCloseAccount: (opts) => closeAccount(opts),
     });
   }
 
   root.addEventListener('click', (e) => {
-    const t = e.target.closest('[data-a], [data-tab], [data-item], [data-payment]');
+    const t = e.target.closest('[data-a], [data-tab], [data-item], [data-payment], [data-group]');
     if (!t || !d && t.dataset.a !== 'reload') return;
     if (t.dataset.tab) { tab = t.dataset.tab; tabByAccount.set(id, tab); render(); return; }
+    if (t.dataset.group) { openGroup(t.dataset.group); return; }
     if (t.dataset.item) { openItem(Number(t.dataset.item)); return; }
     if (t.dataset.payment) { openPaymentFix(Number(t.dataset.payment)); return; }
     switch (t.dataset.a) {

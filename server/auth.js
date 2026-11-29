@@ -32,21 +32,21 @@ export function validateUsername(u) {
   return s;
 }
 
-export function createSession(db, userId) {
+export async function createSession(db, userId) {
   const token = crypto.randomBytes(32).toString('base64url');
   const t = now();
-  db.q('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?,?,?,?)')
+  await db.q('INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?,?,?,?)')
     .run(sha256(token), userId, t, t + SESSION_DAYS * 86400_000);
   return token;
 }
 
-export function destroySession(db, token) {
-  if (token) db.q('DELETE FROM sessions WHERE token_hash = ?').run(sha256(token));
+export async function destroySession(db, token) {
+  if (token) await db.q('DELETE FROM sessions WHERE token_hash = ?').run(sha256(token));
 }
 
-export function userFromToken(db, token) {
+export async function userFromToken(db, token) {
   if (!token) return null;
-  const row = db.q(`
+  const row = await db.q(`
     SELECT u.id, u.username, u.display_name, u.role, u.active
     FROM sessions s JOIN users u ON u.id = s.user_id
     WHERE s.token_hash = ? AND s.expires_at > ?`).get(sha256(token), now());
@@ -64,43 +64,33 @@ export function clearCookie() {
   return `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`;
 }
 
-// ---------- Límite de intentos fallidos (en memoria) ----------
+// ---------- Límite de intentos fallidos (en la base, compartido entre instancias) ----------
 // Tres contadores: por IP+usuario (8), por IP (30, frena el "password spraying")
 // y por usuario desde cualquier IP (20, frena la rotación de IPs). Ventana: 10 min.
 const WINDOW = 10 * 60_000;
 const LIMITS = { pair: 8, ip: 30, user: 20 };
-const failures = new Map();
-
-function prune() {
-  const t = now();
-  for (const [k, f] of failures) if (t - f.first > WINDOW) failures.delete(k);
-}
-setInterval(prune, WINDOW).unref();
 
 const keysFor = (ip, username) => [[`p|${ip}|${username}`, LIMITS.pair], [`i|${ip}`, LIMITS.ip], [`u|${username}`, LIMITS.user]];
 
-export function checkLoginRate(ip, username) {
-  const t = now();
-  for (const [k, max] of keysFor(ip, username)) {
-    const f = failures.get(k);
-    if (f && f.count >= max && t - f.first < WINDOW) {
+export async function checkLoginRate(db, ip, username) {
+  const keys = keysFor(ip, username);
+  const rows = await db.q(`SELECT key, COUNT(*) AS n FROM login_failures WHERE key IN (?,?,?) AND at > ? GROUP BY key`)
+    .all(...keys.map(([k]) => k), now() - WINDOW);
+  for (const [k, max] of keys) {
+    if ((rows.find((r) => r.key === k)?.n ?? 0) >= max) {
       throw new HttpError(429, 'Demasiados intentos. Esperá unos minutos.', 'rate_limited');
     }
   }
 }
 
-export function registerLoginFailure(ip, username) {
-  if (failures.size > 50_000) prune();
+export async function registerLoginFailure(db, ip, username) {
   const t = now();
-  for (const [k] of keysFor(ip, username)) {
-    const f = failures.get(k);
-    if (!f || t - f.first > WINDOW) failures.set(k, { count: 1, first: t });
-    else f.count++;
-  }
+  for (const [k] of keysFor(ip, username)) await db.q('INSERT INTO login_failures (key, at) VALUES (?, ?)').run(k, t);
+  if (Math.random() < 0.05) await db.q('DELETE FROM login_failures WHERE at < ?').run(t - WINDOW);
 }
 
-export function clearLoginFailures(ip, username) {
-  failures.delete(`p|${ip}|${username}`);
+export async function clearLoginFailures(db, ip, username) {
+  await db.q('DELETE FROM login_failures WHERE key = ?').run(`p|${ip}|${username}`);
 }
 
 /** Hash fijo para gastar el mismo tiempo cuando el usuario no existe (evita enumerar usuarios). */

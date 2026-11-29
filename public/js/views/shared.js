@@ -5,10 +5,10 @@ import { money, plural } from '../format.js';
 
 /** Bloque de saldo: el estado se comunica con texto, no solo con color. */
 export function balanceInfo(balanceCents, consumedCents) {
-  if (balanceCents > 0) return { cls: 'due', label: 'Saldo pendiente', amount: money(balanceCents) };
-  if (balanceCents < 0) return { cls: 'credit', label: 'Cobrado de más', amount: money(-balanceCents) };
-  if (consumedCents > 0) return { cls: 'paid', label: '✓ Pagado', amount: money(0) };
-  return { cls: 'paid', label: 'Sin consumos', amount: money(0) };
+  if (balanceCents > 0) return { cls: 'due', label: 'Saldo pendiente', short: 'Pendiente', amount: money(balanceCents) };
+  if (balanceCents < 0) return { cls: 'credit', label: 'Cobrado de más', short: 'Cobrado de más', amount: money(-balanceCents) };
+  if (consumedCents > 0) return { cls: 'paid', label: '✓ Pagado', short: '✓ Pagado', amount: money(0) };
+  return { cls: 'neutral', label: 'Sin consumos', short: 'Sin consumos', amount: money(0) };
 }
 
 /** Texto corto de cantidades: '3 fichas · 2 bebidas · 1 otro'. */

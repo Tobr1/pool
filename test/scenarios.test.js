@@ -8,18 +8,18 @@ import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { zonedDayRange } from '../server/util.js';
 
+// Base Postgres embebida (PGlite) en una carpeta temporal: reiniciar el servidor conserva los datos.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pool-test-'));
-const dbFile = path.join(dir, 'test.sqlite');
+const dataDir = path.join(dir, 'pg');
 let app; let base;
 
-function startServer() {
-  app = createApp({ dbFile, log: () => {} });
-  return new Promise((resolve) => app.server.listen(0, '127.0.0.1', () => {
-    base = `http://127.0.0.1:${app.server.address().port}`;
-    resolve();
-  }));
+async function startServer() {
+  app = createApp({ db: { dataDir }, log: () => {} });
+  await app.ready;
+  await new Promise((resolve) => app.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${app.server.address().port}`;
 }
-const stopServer = () => new Promise((resolve) => app.server.close(resolve));
+const stopServer = () => app.close();
 
 let rid = 0;
 const newId = () => `test-${Date.now()}-${++rid}`;
@@ -309,12 +309,12 @@ test('12. Cerrar un turno que cruza medianoche conserva las cuentas pendientes',
   const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Tucuman' }).format(new Date());
   const [todayStart] = zonedDayRange(today);
   const opened = todayStart - 2 * 3600_000; // ayer 22:00
-  const shiftId = app.db.q('INSERT INTO shifts (opened_at, opened_by, opening_cash_cents) VALUES (?,?,?)').run(opened, 1, 1000000).lastInsertRowid;
+  const shiftId = (await app.db.q('INSERT INTO shifts (opened_at, opened_by, opening_cash_cents) VALUES (?,?,?)').run(opened, 1, 1000000)).lastInsertRowid;
 
   // Cuenta abierta antes de medianoche, con un pago antes y otro después
   const accRes = await employee.post('/accounts', { requestId: newId(), name: 'Noche larga', withFicha: true });
   const acc = accRes.data.accountId;
-  app.db.q('UPDATE accounts SET opened_at = ? WHERE id = ?').run(opened + 30 * 60_000, acc);
+  await app.db.q('UPDATE accounts SET opened_at = ? WHERE id = ?').run(opened + 30 * 60_000, acc);
   await employee.post(`/accounts/${acc}/ficha`, { requestId: newId() });
   const det = (await employee.get(`/accounts/${acc}`)).data;
   await employee.post(`/accounts/${acc}/payments`, { requestId: newId(), expectedBalanceCents: det.totals.balanceCents, parts: [{ method: 'efectivo', amountCents: 200000 }] });
@@ -481,7 +481,7 @@ test('R5. Efectivo inicial de un turno abierto automáticamente', async () => {
   const d = (await employee.get(`/accounts/${acc}`)).data;
   const closed = await employee.post(`/accounts/${acc}/close`, { requestId: newId(), version: d.account.version });
   assert.equal(closed.status, 200);
-  const row = app.db.q('SELECT closed_shift_id FROM accounts WHERE id = ?').get(acc);
+  const row = await app.db.q('SELECT closed_shift_id FROM accounts WHERE id = ?').get(acc);
   assert.ok(row.closed_shift_id, 'la cuenta cerrada queda asignada a un turno');
 });
 
@@ -512,23 +512,104 @@ test('R6. Seguridad: bootstrap sin sesión, contraseña y búsqueda', async () =
   assert.ok(mesa.some((x) => x.id === a.accountId));
 });
 
-test('R7. El código de configuración se renueva tras 5 intentos fallidos', async () => {
-  const d2 = fs.mkdtempSync(path.join(os.tmpdir(), 'pool-setup-'));
+/** Servidor aparte con su propia base en memoria (para probar el primer acceso). */
+async function freshApp(opts = {}) {
   const logs = [];
-  const fresh = createApp({ dbFile: path.join(d2, 's.sqlite'), log: (m) => logs.push(m) });
-  await new Promise((r) => fresh.server.listen(0, '127.0.0.1', r));
-  const url = `http://127.0.0.1:${fresh.server.address().port}/api/setup`;
-  const first = fresh.ctx.setupCode;
-  assert.equal(first.length, 8);
+  const a = createApp({ db: { memory: true }, log: (m) => logs.push(m), ...opts });
+  await a.ready;
+  await new Promise((r) => a.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${a.server.address().port}/api/setup`;
   const post = (code) => fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Requested-With': 'pool-app' },
     body: JSON.stringify({ setupCode: code, displayName: 'X', username: 'xxx', password: 'secreto1' }) });
+  return { app: a, logs, post };
+}
+
+test('R7. El código de configuración se renueva tras 5 intentos fallidos', async () => {
+  const { app: fresh, logs, post } = await freshApp();
+  const first = fresh.ctx.setupCode;
+  assert.equal(first.length, 8);
   for (let i = 0; i < 5; i++) assert.equal((await post('00000000')).status, 403);
   assert.notEqual(fresh.ctx.setupCode, first, 'el código cambió');
   assert.equal((await post(first)).status, 403, 'el código viejo ya no sirve');
   assert.ok(logs.some((m) => m.includes(fresh.ctx.setupCode)), 'el nuevo código se muestra en la consola');
   assert.equal((await post(fresh.ctx.setupCode)).status, 200);
-  await new Promise((r) => fresh.server.close(r));
-  fs.rmSync(d2, { recursive: true, force: true });
+  await fresh.close();
+});
+
+test('R8. Categorías snack y varios', async () => {
+  // Alta simple: nombre, categoría y precio
+  const snack = await owner.post('/products', { requestId: newId(), name: 'Papas', category: 'snack', priceCents: 250000 });
+  assert.equal(snack.status, 200);
+  assert.equal(snack.data.product.category, 'snack');
+  const varios = await owner.post('/products', { requestId: newId(), name: 'Tiza', category: 'otro', priceCents: 80000 });
+  assert.equal(varios.status, 200);
+  assert.equal((await owner.post('/products', { requestId: newId(), name: 'X', category: 'comida', priceCents: 1 })).status, 400);
+  assert.equal((await employee.post('/products', { requestId: newId(), name: 'Y', category: 'snack', priceCents: 1 })).status, 403);
+
+  // Snacks y varios cuentan como "otros" en la cuenta
+  const a = (await employee.post('/accounts', { requestId: newId(), name: 'Snackero' })).data;
+  await employee.post(`/accounts/${a.accountId}/items`, { requestId: newId(), lines: [{ productId: snack.data.product.id, quantity: 2 }, { productId: varios.data.product.id, quantity: 1 }] });
+  const row = (await employee.get('/accounts')).data.accounts.find((x) => x.id === a.accountId);
+  assert.equal(row.otros, 3);
+});
+
+test('R9. Cobros simultáneos desde dos celulares no cobran de más', async () => {
+  const a = (await employee.post('/accounts', { requestId: newId(), name: 'Simultánea', withFicha: true })).data;
+  const balance = a.detail.totals.balanceCents;
+  const tries = await Promise.all([owner, employee, owner, employee].map((who) => who.post(`/accounts/${a.accountId}/payments`,
+    { requestId: newId(), expectedBalanceCents: balance, parts: [{ method: 'efectivo', amountCents: balance }] })));
+  assert.equal(tries.filter((r) => r.status === 200).length, 1, 'solo uno se registra');
+  assert.ok(tries.filter((r) => r.status !== 200).every((r) => r.status === 409));
+  const d = (await employee.get(`/accounts/${a.accountId}`)).data;
+  assert.equal(d.totals.balanceCents, 0);
+  assert.equal(d.payments.length, 1);
+});
+
+test('R10. Código de primer acceso fijo (SETUP_CODE, para Vercel)', async () => {
+  const { app: fresh, post } = await freshApp({ setupCode: '1234 5678', serverless: true });
+  assert.equal((await post('00000000')).status, 403);
+  assert.equal(fresh.ctx.setupCode, '12345678', 'el código fijo no cambia');
+  assert.equal((await post('12345678')).status, 200);
+  assert.equal((await post('12345678')).status, 409, 'una sola vez');
+  await fresh.close();
+  // Sin código configurado en modo servidor sin consola: se pide configurar SETUP_CODE
+  const { app: none, post: post2 } = await freshApp({ serverless: true });
+  const r = await (await post2('12345678')).json();
+  assert.match(r.message, /SETUP_CODE/);
+  await none.close();
+});
+
+test('R11. Copiar los datos de la base SQLite anterior', async () => {
+  const { DatabaseSync } = await import('node:sqlite');
+  const { openDb } = await import('../server/db.js');
+  const { importSqlite } = await import('../scripts/import-sqlite.js');
+  const { hashPassword } = await import('../server/auth.js');
+  const d3 = fs.mkdtempSync(path.join(os.tmpdir(), 'pool-imp-'));
+  const file = path.join(d3, 'old.sqlite');
+  const old = new DatabaseSync(file);
+  old.exec(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT);
+    CREATE TABLE users (id INTEGER PRIMARY KEY, username TEXT, display_name TEXT, role TEXT, password_hash TEXT, active INTEGER, created_at INTEGER);
+    CREATE TABLE products (id INTEGER PRIMARY KEY, name TEXT, category TEXT, price_cents INTEGER, active INTEGER, favorite INTEGER, is_default_ficha INTEGER, created_at INTEGER, updated_at INTEGER, version INTEGER);
+    CREATE TABLE accounts (id INTEGER PRIMARY KEY, name TEXT, name_search TEXT, table_label TEXT, status TEXT, opened_at INTEGER, opened_by INTEGER, opened_shift_id INTEGER, closed_at INTEGER, closed_by INTEGER, closed_shift_id INTEGER, version INTEGER, table_search TEXT);
+    CREATE TABLE items (id INTEGER PRIMARY KEY, account_id INTEGER, product_id INTEGER, product_name TEXT, category TEXT, unit_price_cents INTEGER, quantity INTEGER, created_at INTEGER, created_by INTEGER, shift_id INTEGER, request_id TEXT, voided_at INTEGER, voided_by INTEGER, void_reason TEXT, voided_shift_id INTEGER);`);
+  old.prepare("INSERT INTO meta VALUES ('business_name', 'Pool Viejo')").run();
+  old.prepare("INSERT INTO users VALUES (3, 'sofi', 'Sofía', 'admin', ?, 1, 1)").run(hashPassword('secreto1'));
+  old.prepare("INSERT INTO products VALUES (7, 'Ficha', 'ficha', 150000, 1, 1, 1, 1, 1, 2)").run();
+  old.prepare("INSERT INTO accounts VALUES (4, 'Ana', 'ana', '', 'open', 1, 3, NULL, NULL, NULL, NULL, 1, '')").run();
+  old.prepare("INSERT INTO items VALUES (9, 4, 7, 'Ficha', 'ficha', 150000, 1, 1, 3, NULL, NULL, NULL, NULL, NULL, NULL)").run();
+  old.close();
+
+  const db = await openDb({ memory: true });
+  const counts = await importSqlite(file, db);
+  assert.deepEqual(counts, { meta: 1, users: 1, products: 1, accounts: 1, items: 1 });
+  assert.equal((await db.q('SELECT price_cents, version FROM products WHERE id = 7').get()).price_cents, 150000);
+  assert.equal((await db.q('SELECT product_id FROM items WHERE id = 9').get()).product_id, 7);
+  // Las altas nuevas siguen después de los ids copiados
+  const id = (await db.q("INSERT INTO products (name, category, price_cents, created_at, updated_at) VALUES ('Papas','snack',1,1,1)").run()).lastInsertRowid;
+  assert.equal(id, 8);
+  await assert.rejects(importSqlite(file, db), /ya tiene datos/, 'no copia dos veces');
+  await db.close();
+  fs.rmSync(d3, { recursive: true, force: true });
 });
 
 test('Fechas: el día local de Tucumán empieza a las 03:00 UTC', () => {

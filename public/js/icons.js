@@ -36,5 +36,38 @@ export const icons = {
   user: svg('<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-7 8-7s8 3 8 7"/>'),
   refresh: svg('<path d="M21 12a9 9 0 1 1-2.6-6.4L21 8"/><path d="M21 3v5h-5"/>'),
   ban: svg('<circle cx="12" cy="12" r="9"/><path d="M5.6 5.6l12.8 12.8"/>'),
+  layers: svg('<path d="M12 3l9 4.5-9 4.5-9-4.5z"/><path d="M3 12l9 4.5 9-4.5"/><path d="M3 16.5l9 4.5 9-4.5"/>'),
+  register: svg('<rect x="3" y="11" width="18" height="9" rx="1.5"/><path d="M6 11V6h9v5"/><path d="M15 8h3l1 3"/><path d="M8 15h2M12 15h4"/>'),
+  ball8: svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4.3"/><text x="12" y="14.4" text-anchor="middle" font-family="Arial, sans-serif" font-size="6.6" font-weight="700" fill="currentColor" stroke="none">8</text>'),
+  beer: svg('<path d="M5 8h10v11a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><path d="M15 11h2a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-2"/><path d="M5 8a2.5 2.5 0 0 1 2.5-3 3 3 0 0 1 5 0A2.5 2.5 0 0 1 15 8"/>'),
+  soda: svg('<path d="M6 8h12l-1.4 12a1 1 0 0 1-1 .9H8.4a1 1 0 0 1-1-.9z"/><path d="M5 8h14"/><path d="M12 8l2-5h3"/>'),
+  bottle: svg('<path d="M10 2h4v3l1.5 2.5a3 3 0 0 1 .5 1.6V20a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2V9.1a3 3 0 0 1 .5-1.6L10 5z"/><path d="M8 12h8"/>'),
+  glass: svg('<path d="M7 3h10l-1 6a4 4 0 0 1-8 0z"/><path d="M12 13v8M8 21h8"/>'),
+  coffee: svg('<path d="M4 9h13v5a6 6 0 0 1-6 6h-1a6 6 0 0 1-6-6z"/><path d="M17 10h1.5a2.5 2.5 0 0 1 0 5H17"/><path d="M8 3v3M12 3v3"/>'),
+  snack: svg('<path d="M3 11h18l-2 8a2 2 0 0 1-2 1.5H7A2 2 0 0 1 5 19z"/><path d="M7 11l1.5-5M12 11V5M17 11l-1.5-5"/>'),
+  transfer: svg('<path d="M4 8h15l-4-4"/><path d="M20 16H5l4 4"/>'),
+  bills: svg('<path d="M3 9l9-4.5L21 9l-9 4.5z"/><path d="M3 13l9 4.5 9-4.5"/><path d="M3 17l9 4.5 9-4.5"/>'),
+  split: svg('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14"/><path d="M6.5 12h2M15.5 12h2"/>'),
+  chevron: svg('<path d="M9 6l6 6-6 6"/>'),
+  kebab: svg('<circle cx="12" cy="5" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="19" r="1.6" fill="currentColor"/>'),
   copy: svg('<rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>'),
 };
+
+/** Bola 8 rellena: marca del local. */
+export const brandMark = raw('<svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="15" fill="currentColor"/><circle cx="16" cy="16" r="7.4" fill="#FFFAF2"/><text x="16" y="20.2" text-anchor="middle" font-family="Georgia, serif" font-size="11.5" font-weight="700" fill="currentColor">8</text></svg>');
+
+const plain = (s) => String(s ?? '').normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase();
+
+/** Ícono según el producto (por categoría y palabras del nombre). */
+export function productIcon({ productName, name, category }) {
+  const n = plain(productName ?? name);
+  if (category === 'ficha') return icons.ball8;
+  if (/cerve|birra|chop|pinta|ipa|lager|stout/.test(n)) return icons.beer;
+  if (/cafe|cortado|capuch|\bte\b|mate/.test(n)) return icons.coffee;
+  if (/agua/.test(n)) return icons.bottle;
+  if (/vino|copa|fernet|gin|vermu|campari|aperol|whisk|vodka|\bron\b|trago|licor|champ|espuma/.test(n)) return icons.glass;
+  if (/gaseosa|coca|sprite|fanta|pepsi|jugo|limonada|seven|7up|tonica|energ|soda|pomelo/.test(n)) return icons.soda;
+  if (category === 'snack') return icons.snack;
+  if (category === 'otro') return icons.box;
+  return icons.drink;
+}

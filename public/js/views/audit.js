@@ -3,13 +3,14 @@ import * as api from '../api.js';
 import { html, $ } from '../ui.js';
 import { icons } from '../icons.js';
 import { when } from '../format.js';
-import { appbar } from '../store.js';
+import { appbar, pageHead } from '../store.js';
 
 export function mount(root) {
   let entries = [];
   let done = false;
   root.innerHTML = html`${appbar({ title: 'Registro de actividad', back: '#/' })}
-    <main class="view no-nav" id="content"><div class="empty"><div class="spinner" style="margin:auto"></div></div></main>`.s;
+    <main class="view plain">${pageHead({ kicker: 'Administración', title: 'Registro de actividad' })}
+      <div id="content"><div class="loading"><div class="spinner"></div>Cargando actividad…</div></div></main>`.s;
   const content = $('#content', root);
 
   async function more() {

@@ -91,14 +91,17 @@ let sheetSeq = 0;
  * Abre un panel inferior. Devuelve { el, body, foot, close, setTitle }.
  * El botón "atrás" del celular lo cierra.
  */
-export function openSheet({ title, sub = '', tall = false, onClose, closeLabel = 'Cerrar' } = {}) {
+export function openSheet({ title, sub = '', tall = false, page = false, onClose, closeLabel = 'Cerrar' } = {}) {
   const id = `sheet-${++sheetSeq}`;
   const wrap = document.createElement('div');
+  // `page`: en el celular ocupa toda la pantalla, con flecha para volver (pantallas de trabajo
+  // como "Agregar bebida" o "Cobrar"). En pantallas grandes se ve como un panel más.
   wrap.innerHTML = html`<div class="sheet-backdrop" data-close></div>
-    <div class="sheet ${tall ? 'tall' : ''}" role="dialog" aria-modal="true" aria-labelledby="${id}-t">
+    <div class="sheet ${tall || page ? 'tall' : ''} ${page ? 'page' : ''}" role="dialog" aria-modal="true" aria-labelledby="${id}-t">
       <div class="sheet-head">
+        ${page ? html`<button type="button" class="icon-btn" data-close aria-label="Volver">${icons.back}</button>` : ''}
         <h2 id="${id}-t"><span class="t">${title}</span><span class="sub">${sub}</span></h2>
-        <button type="button" class="icon-btn" data-close aria-label="${closeLabel}">${icons.close}</button>
+        <button type="button" class="icon-btn ${page ? 'page-x' : ''}" data-close aria-label="${closeLabel}">${icons.close}</button>
       </div>
       <div class="sheet-body"></div>
       <div class="sheet-foot" hidden></div>
@@ -149,7 +152,7 @@ export function openSheet({ title, sub = '', tall = false, onClose, closeLabel =
   const body = el.querySelector('.sheet-body');
   const foot = el.querySelector('.sheet-foot');
   setTimeout(() => {
-    const first = el.querySelector('[autofocus]') || el.querySelector('.sheet-head .icon-btn');
+    const first = el.querySelector('[autofocus]') || [...el.querySelectorAll('.sheet-head .icon-btn')].find((b) => b.offsetParent);
     first?.focus({ preventScroll: true });
   }, 30);
 

@@ -1,17 +1,18 @@
 // Resumen limpio para el cliente: ver, compartir (nativo) o descargar.
 import * as api from '../api.js';
 import { html, toast, $ } from '../ui.js';
-import { icons } from '../icons.js';
+import { icons, brandMark } from '../icons.js';
 import { money, time, dateLong, dayKey, METHOD_LABEL } from '../format.js';
-import { store, appbar } from '../store.js';
+import { appbar, pageHead, brandName } from '../store.js';
+import { BRAND } from '../brand.js';
 
 export function mount(root, { params }) {
   const id = Number(params[0]);
   let d = null;
 
   root.innerHTML = html`${appbar({ title: 'Resumen para el cliente', back: `#/cuenta/${id}` })}
-    <main class="view no-nav" id="content"><div class="empty"><div class="spinner" style="margin:auto"></div></div></main>
-    <div class="dock no-nav no-print" id="dock"></div>`.s;
+    <main class="view" id="content"><div class="loading"><div class="spinner"></div>Preparando resumen…</div></main>
+    <div class="dock no-print" id="dock"></div>`.s;
   const content = $('#content', root);
 
   function schedule(a) {
@@ -27,8 +28,9 @@ export function mount(root, { params }) {
     const { account: a, totals: t } = d;
     const sch = schedule(a);
     const pays = d.payments.filter((p) => !p.voided);
-    content.innerHTML = html`<div class="ticket" id="ticket">
-      <h2>${store.settings.businessName}</h2>
+    content.innerHTML = html`${pageHead({ kicker: a.name, title: 'Resumen para el cliente', sub: 'Así lo va a ver: compartilo, descargalo o copiá el texto.' })}
+    <div class="ticket" id="ticket">
+      <div class="t-brand">${brandMark}<h2>${brandName()}</h2></div>
       <p class="center">Resumen de consumos</p>
       <hr>
       <div class="tline"><span class="d"><strong>${a.name}</strong></span><span class="s">${a.table ? `Mesa ${a.table}` : ''}</span></div>
@@ -42,7 +44,7 @@ export function mount(root, { params }) {
       ${pays.map((p) => html`<div class="tline"><span class="d">Pago ${METHOD_LABEL[p.method].toLowerCase()} · ${time(p.createdAt)}</span><span class="s">− ${money(p.amountCents)}</span></div>`)}
       <div class="tline big"><span>${balanceLabel(t.balanceCents)}</span><span class="s">${money(Math.abs(t.balanceCents))}</span></div>
       <hr>
-      <p class="center">${a.status === 'closed' ? '¡Gracias por venir!' : 'Cuenta abierta: puede tener más consumos.'}</p>
+      <p class="center ${a.status === 'closed' ? 'thanks' : ''}">${a.status === 'closed' ? '¡Gracias por venir!' : 'Cuenta abierta: puede tener más consumos.'}</p>
     </div>`.s;
 
     const canShare = typeof navigator.share === 'function';
@@ -60,7 +62,7 @@ export function mount(root, { params }) {
     const { account: a, totals: t } = d;
     const sch = schedule(a);
     const lines = [
-      `*${store.settings.businessName}* — Resumen de consumos`,
+      `*${brandName()}* — Resumen de consumos`,
       `${a.name}${a.table ? ` · Mesa ${a.table}` : ''}`,
       `${sch.date} · ${sch.hours}`,
       '',
@@ -79,7 +81,7 @@ export function mount(root, { params }) {
   }
 
   async function toBlob() {
-    const canvas = drawTicket(d, schedule(d.account), store.settings.businessName);
+    const canvas = drawTicket(d, schedule(d.account), brandName());
     return new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
   }
 
@@ -131,11 +133,14 @@ function balanceLabel(c) {
 /** Dibuja el resumen en un canvas (imagen para compartir). */
 export function drawTicket(d, sch, businessName) {
   const W = 720; const pad = 48; const scale = 1;
-  const font = (w, s) => `${w} ${s}px system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif`;
+  const C = BRAND.colors;
+  const SERIF = '"Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Noto Serif", serif';
+  const font = (w, s, serif = false) => `${w} ${s}px ${serif ? SERIF : 'system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif'}`;
   const rows = [];
   const add = (type, left, right = '', extra = {}) => rows.push({ type, left, right, ...extra });
 
-  add('title', businessName);
+  add('logo');
+  add('title', businessName.toUpperCase());
   add('center', 'Resumen de consumos');
   add('hr');
   add('bold', d.account.name, d.account.table ? `Mesa ${d.account.table}` : '');
@@ -151,15 +156,16 @@ export function drawTicket(d, sch, businessName) {
   add('hr');
   add('center', d.account.status === 'closed' ? '¡Gracias por venir!' : 'Cuenta abierta: puede tener más consumos.');
 
-  const H_OF = { title: 56, center: 36, hr: 30, bold: 40, note: 30, line: 58, big: 46 };
+  const H_OF = { logo: 72, title: 56, center: 36, hr: 30, bold: 40, note: 30, line: 58, big: 46 };
   const height = pad * 2 + rows.reduce((s, r) => s + (r.type === 'line' && !r.sub ? 40 : H_OF[r.type]), 0);
   const canvas = document.createElement('canvas');
   const dpr = 2;
   canvas.width = W * dpr * scale; canvas.height = height * dpr * scale;
   const c = canvas.getContext('2d');
   c.scale(dpr, dpr);
-  c.fillStyle = '#fbfaf6'; c.fillRect(0, 0, W, height);
-  c.fillStyle = '#1e7a4a'; c.fillRect(0, 0, W, 10);
+  c.fillStyle = C.paper; c.fillRect(0, 0, W, height);
+  c.fillStyle = C.green; c.fillRect(0, 0, W, 10); c.fillRect(0, height - 10, W, 10);
+  c.strokeStyle = C.gold; c.lineWidth = 2; c.strokeRect(16, 24, W - 32, height - 48);
   let y = pad;
   const fitText = (text, maxW) => {
     if (c.measureText(text).width <= maxW) return text;
@@ -169,22 +175,29 @@ export function drawTicket(d, sch, businessName) {
   };
   for (const r of rows) {
     c.textBaseline = 'alphabetic';
-    if (r.type === 'title') { c.font = font(800, 34); c.fillStyle = '#111'; c.textAlign = 'center'; c.fillText(fitText(r.left, W - pad * 2), W / 2, y + 36); y += H_OF.title; continue; }
-    if (r.type === 'center') { c.font = font(500, 22); c.fillStyle = '#555'; c.textAlign = 'center'; c.fillText(fitText(r.left, W - pad * 2), W / 2, y + 24); y += H_OF.center; continue; }
+    if (r.type === 'logo') {
+      const cx = W / 2; const cy = y + 32;
+      c.fillStyle = C.green; c.beginPath(); c.arc(cx, cy, 30, 0, Math.PI * 2); c.fill();
+      c.fillStyle = C.paper; c.beginPath(); c.arc(cx, cy, 15, 0, Math.PI * 2); c.fill();
+      c.fillStyle = C.green; c.font = font(700, 22, true); c.textAlign = 'center'; c.fillText('8', cx, cy + 8);
+      y += H_OF.logo; continue;
+    }
+    if (r.type === 'title') { c.font = font(700, 34, true); c.fillStyle = C.green; c.textAlign = 'center'; c.fillText(fitText(r.left, W - pad * 2), W / 2, y + 36); y += H_OF.title; continue; }
+    if (r.type === 'center') { c.font = font(500, 22); c.fillStyle = '#4A4034'; c.textAlign = 'center'; c.fillText(fitText(r.left, W - pad * 2), W / 2, y + 24); y += H_OF.center; continue; }
     if (r.type === 'hr') {
-      c.strokeStyle = '#b9bdb8'; c.setLineDash([6, 6]); c.lineWidth = 1.5;
-      c.beginPath(); c.moveTo(pad, y + 15); c.lineTo(W - pad, y + 15); c.stroke(); c.setLineDash([]);
+      c.strokeStyle = C.gold; c.lineWidth = 1.5;
+      c.beginPath(); c.moveTo(pad, y + 15); c.lineTo(W - pad, y + 15); c.stroke();
       y += H_OF.hr; continue;
     }
     const isBig = r.type === 'big' || r.type === 'bold';
-    c.font = font(isBig ? 800 : r.type === 'note' ? 400 : 500, r.type === 'big' ? 28 : r.type === 'note' ? 20 : 24);
-    c.fillStyle = r.type === 'note' ? '#555' : '#111';
+    c.font = font(isBig ? 700 : r.type === 'note' ? 400 : 500, r.type === 'big' ? 30 : r.type === 'note' ? 20 : 24, isBig);
+    c.fillStyle = r.type === 'note' ? '#4A4034' : isBig ? C.green : '#1E2621';
     c.textAlign = 'right';
     const rw = r.right ? c.measureText(r.right).width : 0;
     if (r.right) c.fillText(r.right, W - pad, y + 28);
     c.textAlign = 'left';
     c.fillText(fitText(r.left, W - pad * 2 - rw - 16), pad, y + 28);
-    if (r.sub) { c.font = font(400, 19); c.fillStyle = '#666'; c.fillText(r.sub, pad, y + 52); }
+    if (r.sub) { c.font = font(400, 19); c.fillStyle = '#6B5D4A'; c.fillText(r.sub, pad, y + 52); }
     y += r.type === 'line' && !r.sub ? 40 : H_OF[r.type];
   }
   return canvas;

@@ -7,7 +7,8 @@ const moneyDec = new Intl.NumberFormat('es-AR', { style: 'currency', currency: '
 
 export function money(cents) {
   const c = Number(cents) || 0;
-  return (c % 100 === 0 ? moneyInt : moneyDec).format(c / 100);
+  // "$12.500" (sin espacio entre el signo y el número, como en la carta del local)
+  return (c % 100 === 0 ? moneyInt : moneyDec).format(c / 100).replace(/\$\s+/u, '$');
 }
 
 /** Importe para mostrar dentro de un campo de texto (sin símbolo). */
@@ -92,5 +93,7 @@ export function norm(s) {
 }
 
 export const METHOD_LABEL = { efectivo: 'Efectivo', transferencia: 'Transferencia' };
-export const CATEGORY_LABEL = { ficha: 'Fichas', bebida: 'Bebidas', otro: 'Otros' };
-export const CATEGORY_ONE = { ficha: 'Ficha', bebida: 'Bebida', otro: 'Otro' };
+// 'otro' se guarda así en la base y se muestra como "Varios".
+export const CATEGORIES = ['bebida', 'snack', 'otro', 'ficha'];
+export const CATEGORY_LABEL = { ficha: 'Fichas', bebida: 'Bebidas', snack: 'Snacks', otro: 'Varios' };
+export const CATEGORY_ONE = { ficha: 'Ficha', bebida: 'Bebida', snack: 'Snack', otro: 'Varios' };

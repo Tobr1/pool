@@ -46,7 +46,9 @@ export async function api(method, path, body, { timeout = 15000 } = {}) {
     });
   } catch {
     setOnline(false);
-    throw new ApiError(0, 'network', 'Sin conexión con el servidor: no sabemos si se guardó.');
+    throw new ApiError(0, 'network', method === 'GET'
+      ? 'Sin conexión con el servidor. Revisá el Wi‑Fi y reintentá.'
+      : 'Sin conexión con el servidor: no sabemos si se guardó.');
   } finally {
     clearTimeout(timer);
   }

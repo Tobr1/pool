@@ -1,7 +1,8 @@
 import * as api from './api.js';
 import { html, raw, toast, closeAllSheets, openSheet, runOp, $ } from './ui.js';
 import { icons } from './icons.js';
-import { store, goBack } from './store.js';
+import { store, goBack, brandName } from './store.js';
+import { BRAND } from './brand.js';
 import * as accountsView from './views/accounts.js';
 import * as accountView from './views/account.js';
 import * as summaryView from './views/summary.js';
@@ -17,12 +18,12 @@ const app = document.getElementById('app');
 
 const ROUTES = [
   { re: /^\/$/, view: accountsView, nav: 'cuentas' },
-  { re: /^\/cuenta\/(\d+)$/, view: accountView, nav: null, cls: 'route-detail' },
+  { re: /^\/cuenta\/(\d+)$/, view: accountView, nav: 'cuentas', cls: 'route-detail' },
   { re: /^\/cuenta\/(\d+)\/resumen$/, view: summaryView, nav: null, cls: 'route-detail' },
   { re: /^\/caja$/, view: cashView, nav: 'caja' },
   { re: /^\/caja\/turno\/(\d+)$/, view: shiftView, nav: 'caja' },
   { re: /^\/historial$/, view: historyView, nav: 'historial' },
-  { re: /^\/productos$/, view: productsView, nav: null, admin: true, cls: 'route-detail' },
+  { re: /^\/productos$/, view: productsView, nav: 'productos' },
   { re: /^\/usuarios$/, view: usersView, nav: null, admin: true, cls: 'route-detail' },
   { re: /^\/actividad$/, view: auditView, nav: null, admin: true, cls: 'route-detail' },
 ];
@@ -51,9 +52,10 @@ function navBar(active) {
   const item = (key, href, icon, label) => html`<a href="${href}" ${active === key ? raw('aria-current="page"') : ''}>
     <span class="nav-ico">${icon}</span><span>${label}</span></a>`;
   return html`<nav class="bottom-nav" aria-label="Secciones">
-    ${item('cuentas', '#/', icons.accounts, 'Cuentas')}
-    ${item('caja', '#/caja', icons.cash, 'Caja')}
+    ${item('cuentas', '#/', icons.layers, 'Cuentas')}
+    ${item('caja', '#/caja', icons.register, 'Caja')}
     ${item('historial', '#/historial', icons.history, 'Historial')}
+    ${item('productos', '#/productos', icons.box, 'Productos')}
   </nav>`;
 }
 
@@ -74,9 +76,9 @@ function route() {
   }
   try { cleanup?.(); } catch { /* vista anterior */ }
   cleanup = null;
-  document.body.className = match.cls ?? '';
+  document.body.className = [match.cls, match.nav !== null ? 'has-nav' : '', store.demo ? 'demo' : ''].filter(Boolean).join(' ');
   if (!api.isOnline()) document.body.classList.add('offline');
-  app.innerHTML = html`${store.demo ? html`<div class="demo-ribbon" role="note">MODO DEMO · datos de prueba, separados de los reales</div>` : ''}
+  app.innerHTML = html`${store.demo ? html`<div class="demo-ribbon" role="note">MODO DEMO · datos de prueba</div>` : ''}
     <div id="view-root"></div>
     ${match.nav !== null ? navBar(match.nav) : ''}`.s;
   window.scrollTo(0, 0);
@@ -93,19 +95,18 @@ export function openMenu() {
   s.setBody(html`
     <div class="user-box">
       <div class="avatar" aria-hidden="true">${(u.displayName || '?').charAt(0).toUpperCase()}</div>
-      <div><div style="font-weight:700">${u.displayName}</div>
+      <div><div class="name">${u.displayName}</div>
       <div class="muted small">${admin ? 'Administradora' : 'Empleado'} · ${u.username}</div></div>
     </div>
     <div class="menu-list">
       ${admin ? html`
-        <a href="#/productos">${icons.box} Productos y precios</a>
         <a href="#/usuarios">${icons.users} Usuarios</a>
         <a href="#/actividad">${icons.list} Registro de actividad</a>
         <button data-m="settings">${icons.settings} Datos del local</button>` : ''}
       <button data-m="password">${icons.key} Cambiar mi contraseña</button>
-      <button data-m="logout">${icons.logout} Cerrar sesión</button>
+      <button data-m="logout" class="danger">${icons.logout} Cerrar sesión</button>
     </div>
-    <p class="muted small" style="margin-top:14px">${store.settings.businessName} · horario de Tucumán</p>`);
+    <p class="muted small" style="margin-top:14px">${brandName()} · horario de Tucumán</p>`);
   s.body.addEventListener('click', async (e) => {
     const m = e.target.closest('[data-m]')?.dataset.m;
     if (!m) return;
@@ -152,14 +153,20 @@ function openSettingsSheet() {
   s.setBody(html`<form id="st-form">
     <label class="field"><span>Nombre del local</span>
       <input class="input" name="businessName" maxlength="40" value="${store.settings.businessName}" required autofocus></label>
-    <p class="hint">Aparece en el resumen que se comparte con los clientes.</p>
+    <p class="hint">Aparece arriba en todas las pantallas y en el resumen que se comparte con los clientes.</p>
     <button type="submit" hidden></button></form>`);
   s.setFoot(html`<button class="btn btn-primary btn-lg btn-block" data-save>Guardar</button>`);
   const form = $('#st-form', s.body);
   const save = () => runOp({
     button: $('[data-save]', s.foot),
     exec: () => api.patch('/settings', { businessName: form.businessName.value }),
-    onSuccess: async (r) => { store.settings = r.settings; await s.close(); toast('Datos guardados'); },
+    onSuccess: async (r) => {
+      store.settings = r.settings;
+      document.title = `${brandName()} · ${BRAND.appName}`;
+      await s.close();
+      route(); // la marca de la barra superior muestra el nombre nuevo
+      toast('Datos guardados');
+    },
   });
   form.addEventListener('submit', (e) => { e.preventDefault(); save(); });
   $('[data-save]', s.foot).addEventListener('click', save);
@@ -207,15 +214,15 @@ async function boot() {
     store.demo = b.demo;
     store.settings = b.settings;
     store.ficha = b.ficha;
-    document.title = `${b.settings.businessName} · Cuentas`;
+    document.title = `${brandName()} · ${BRAND.appName}`;
     if (b.needsSetup) { renderSetup(app, onLoggedIn); return; }
     if (!b.user) { renderLogin(app, onLoggedIn); return; }
     store.user = b.user;
     start();
   } catch (e) {
-    app.innerHTML = html`<div class="auth"><h1>No se pudo conectar</h1>
+    app.innerHTML = html`<div class="auth"><div class="card auth-card"><h1>No se pudo conectar</h1>
       <p class="lead">${e.message}</p>
-      <button class="btn btn-primary btn-lg" id="retry">Reintentar</button></div>`.s;
+      <button class="btn btn-primary btn-lg btn-block" id="retry">Reintentar</button></div></div>`.s;
     $('#retry').addEventListener('click', () => { app.innerHTML = '<div class="boot"><div class="spinner"></div></div>'; boot(); });
   }
 }

@@ -3,7 +3,7 @@ import * as api from '../api.js';
 import { html, $ } from '../ui.js';
 import { icons } from '../icons.js';
 import { money, range, plural } from '../format.js';
-import { appbar } from '../store.js';
+import { appbar, pageHead } from '../store.js';
 import { countsText } from './shared.js';
 
 const saved = { q: '', date: '', shift: '' };
@@ -12,15 +12,16 @@ export function mount(root, { query }) {
   if (query.get('turno')) { saved.shift = query.get('turno'); saved.q = ''; saved.date = ''; }
   let seq = 0;
 
-  root.innerHTML = html`${appbar({ title: 'Historial', sub: 'Cuentas cerradas' })}
+  root.innerHTML = html`${appbar({ title: 'Historial' })}
     <main class="view plain">
+      ${pageHead({ title: 'Historial', sub: 'Cuentas cerradas · solo consulta' })}
       <div class="search" role="search">${icons.search}
-        <input class="input" id="hq" type="search" placeholder="Buscar por nombre o mesa" autocomplete="off" enterkeyhint="search" aria-label="Buscar por nombre o mesa" value="${saved.q}"></div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px">
-        <label class="field" style="margin:0"><span>Fecha</span><input class="input" id="hdate" type="date" value="${saved.date}"></label>
-        <label class="field" style="margin:0"><span>Turno</span><select class="input" id="hshift"><option value="">Todos</option></select></label>
+        <input class="input" id="hq" type="search" placeholder="Buscar nombre o mesa" autocomplete="off" enterkeyhint="search" aria-label="Buscar por nombre o mesa" value="${saved.q}"></div>
+      <div class="filters">
+        <label class="field"><span>Fecha</span><input class="input" id="hdate" type="date" value="${saved.date}"></label>
+        <label class="field"><span>Turno</span><select class="input" id="hshift"><option value="">Todos</option></select></label>
       </div>
-      <div id="hlist" aria-live="polite"><div class="empty"><div class="spinner" style="margin:auto"></div></div></div>
+      <div id="hlist" aria-live="polite"><div class="loading"><div class="spinner"></div>Buscando…</div></div>
     </main>`.s;
 
   const listEl = $('#hlist', root);
@@ -49,13 +50,13 @@ export function mount(root, { query }) {
         <p>${filtered ? 'Probá cambiar los filtros.' : 'Las cuentas que cierres van a aparecer acá.'}</p></div>`.s;
       return;
     }
-    listEl.innerHTML = html`<p class="muted small" style="margin:0 4px 8px">${plural(accounts.length, 'cuenta', 'cuentas')}${accounts.length >= 60 ? ' (mostrando las 60 más recientes)' : ''}</p>
-      <div class="list grid-2">${accounts.map((a) => html`<a class="card acc-main" href="#/cuenta/${a.id}">
-        <div class="acc-top"><span class="acc-name">${a.name}</span>${a.table ? html`<span class="chip chip-table">Mesa ${a.table}</span>` : ''}</div>
+    listEl.innerHTML = html`<p class="muted small" style="margin:0 4px 10px">${plural(accounts.length, 'cuenta', 'cuentas')}${accounts.length >= 60 ? ' (mostrando las 60 más recientes)' : ''}</p>
+      <div class="list grid-2">${accounts.map((a) => html`<article class="card acc-card"><a class="acc-main" href="#/cuenta/${a.id}">
+        <div class="acc-top"><span class="acc-name">${a.name}</span>${a.table ? html`<span class="badge-table">Mesa ${a.table}</span>` : ''}<span class="chev" aria-hidden="true">${icons.chevron}</span></div>
         <div class="acc-meta">${range(a.openedAt, a.closedAt)}</div>
-        <div class="acc-money"><div class="tot">${countsText(a)}</div>
-          <div class="balance"><span class="lbl muted">Total</span><span class="amt">${money(a.consumedCents)}</span></div></div>
-      </a>`)}</div>`.s;
+        <div class="acc-foot"><span class="acc-meta" style="margin:0">${countsText(a)}</span>
+          <span class="acc-amt" aria-label="Total ${money(a.consumedCents)}">${money(a.consumedCents)}</span></div>
+      </a></article>`)}</div>`.s;
   }
 
   let t;

@@ -2,14 +2,15 @@
 import * as api from '../api.js';
 import { html, openSheet, toast, $ } from '../ui.js';
 import { icons } from '../icons.js';
-import { appbar, store } from '../store.js';
+import { appbar, pageHead, store } from '../store.js';
 
 const ROLE = { admin: 'Administradora', employee: 'Empleado' };
 
 export function mount(root) {
   let users = null;
   root.innerHTML = html`${appbar({ title: 'Usuarios', back: '#/' })}
-    <main class="view no-nav" id="content"><div class="empty"><div class="spinner" style="margin:auto"></div></div></main>
+    <main class="view">${pageHead({ kicker: 'Administración', title: 'Usuarios' })}
+      <div id="content"><div class="loading"><div class="spinner"></div>Cargando usuarios…</div></div></main>
     <div class="dock no-nav"><div class="dock-inner"><button class="btn btn-primary btn-lg btn-block" id="newu">${icons.plus} Nuevo usuario</button></div></div>`.s;
   const content = $('#content', root);
 

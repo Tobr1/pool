@@ -1,13 +1,13 @@
 // Panel "Agregar bebida": favoritas primero, búsqueda, cantidades y subtotal.
 import * as api from '../api.js';
 import { html, openSheet, toast, $ } from '../ui.js';
-import { icons } from '../icons.js';
-import { money, norm, CATEGORY_LABEL } from '../format.js';
+import { icons, productIcon } from '../icons.js';
+import { money, norm, CATEGORY_LABEL, CATEGORIES } from '../format.js';
 import { store, loadProducts } from '../store.js';
 import { undoItems } from './shared.js';
 
 export function openCatalog(account, { onSaved, onReview }) {
-  const s = openSheet({ title: 'Agregar consumo', sub: account.name, tall: true });
+  const s = openSheet({ title: 'Agregar bebida', sub: account.table ? `${account.name} · Mesa ${account.table}` : account.name, page: true });
   const qty = new Map(); // productId -> cantidad
   let products = store.products;
   let filter = null;
@@ -19,11 +19,12 @@ export function openCatalog(account, { onSaved, onReview }) {
   let locked = false;
 
   s.setBody(html`
-    <div class="search" role="search" style="margin-bottom:10px">${icons.search}
-      <input class="input" id="cq" type="search" placeholder="Buscar producto" autocomplete="off" enterkeyhint="search" aria-label="Buscar producto"></div>
+    <div class="search" role="search">${icons.search}
+      <input class="input" id="cq" type="search" placeholder="Buscar bebida" autocomplete="off" enterkeyhint="search" aria-label="Buscar producto"></div>
     <div class="cat-chips" id="chips" role="group" aria-label="Categorías"></div>
-    <div id="plist"></div>`);
+    <div id="plist" class="prods"></div>`);
   s.setFoot(html`<div class="form-error" id="cerr" hidden></div>
+    <div class="sel-summary empty-sel" id="csum" aria-live="polite"><span class="units">Sin productos elegidos</span><span class="tot">${money(0)}</span></div>
     <button class="btn btn-primary btn-lg btn-block" id="cadd" disabled>Elegí productos</button>
     <button class="btn btn-block" id="creview" hidden>Salir y revisar la cuenta</button>`);
 
@@ -31,6 +32,7 @@ export function openCatalog(account, { onSaved, onReview }) {
   const chips = $('#chips', s.body);
   const addBtn = $('#cadd', s.foot);
   const errEl = $('#cerr', s.foot);
+  const sumEl = $('#csum', s.foot);
 
   const hasFav = () => products?.some((p) => p.favorite && p.category !== 'ficha');
 
@@ -47,8 +49,8 @@ export function openCatalog(account, { onSaved, onReview }) {
 
   function renderChips() {
     const opts = [];
-    if (hasFav()) opts.push(['fav', '★ Favoritas']);
-    for (const c of ['bebida', 'otro', 'ficha']) if (products?.some((p) => p.category === c)) opts.push([c, CATEGORY_LABEL[c]]);
+    if (hasFav()) opts.push(['fav', 'Favoritas']);
+    for (const c of CATEGORIES) if (products?.some((p) => p.category === c)) opts.push([c, CATEGORY_LABEL[c]]);
     opts.push(['all', 'Todo']);
     if (!filter || !opts.some(([k]) => k === filter)) filter = opts[0][0];
     chips.innerHTML = opts.map(([k, l]) => html`<button type="button" data-cat="${k}" aria-pressed="${!query && filter === k}">${l}</button>`).join('');
@@ -57,20 +59,21 @@ export function openCatalog(account, { onSaved, onReview }) {
   function renderList() {
     if (!products) {
       plist.innerHTML = loadErr
-        ? html`<div class="empty"><p class="big">No se pudo cargar el catálogo</p><p>${loadErr}</p>
-            <p style="margin-top:12px"><button class="btn" data-reload>${icons.refresh} Reintentar</button></p></div>`.s
-        : '<div class="empty"><div class="spinner" style="margin:auto"></div></div>';
+        ? html`<div class="empty">${icons.alert}<p class="big">No se pudo cargar el catálogo</p><p>${loadErr}</p>
+            <button class="btn" data-reload>${icons.refresh} Reintentar</button></div>`.s
+        : '<div class="loading"><div class="spinner"></div>Cargando productos…</div>';
       return;
     }
     const list = visible();
     if (!list.length) {
-      plist.innerHTML = html`<div class="empty"><p>${query ? 'No hay productos con ese nombre.' : 'No hay productos en esta categoría.'}</p></div>`.s;
+      plist.innerHTML = html`<div class="empty compact">${icons.search}<p class="big">Sin productos</p><p>${query ? 'No hay productos con ese nombre.' : 'No hay productos en esta categoría.'}</p></div>`.s;
       return;
     }
     plist.innerHTML = list.map((p) => {
       const q = qty.get(p.id) ?? 0;
       return html`<div class="prod ${q ? 'selected' : ''}">
-        <button type="button" class="grow" data-inc="${p.id}" style="background:none;border:0;text-align:left;padding:6px 0;min-height:48px">
+        <span class="prod-ico">${productIcon(p)}</span>
+        <button type="button" class="prod-main" data-inc="${p.id}" aria-label="Sumar uno de ${p.name}, ${money(p.priceCents)}" ${locked ? 'disabled' : ''}>
           <div class="name">${p.favorite ? html`<span class="star" aria-label="Favorito">★</span> ` : ''}${p.name}</div>
           <div class="price">${money(p.priceCents)}${q ? html` · <strong>${money(p.priceCents * q)}</strong>` : ''}</div>
         </button>
@@ -90,7 +93,9 @@ export function openCatalog(account, { onSaved, onReview }) {
       if (p) { units += q; total += p.priceCents * q; }
     }
     addBtn.disabled = units === 0;
-    addBtn.innerHTML = units ? html`${icons.check} Agregar ${units} ${units === 1 ? 'producto' : 'productos'} · ${money(total)}`.s : 'Elegí productos';
+    sumEl.classList.toggle('empty-sel', units === 0);
+    sumEl.innerHTML = html`<span class="units">${units ? `${units} ${units === 1 ? 'producto' : 'productos'}` : 'Sin productos elegidos'}</span><span class="tot">${money(total)}</span>`.s;
+    addBtn.innerHTML = units ? html`Agregar <span class="amt">${money(total)}</span>`.s : 'Elegí productos';
   }
 
   function change(id, delta) {

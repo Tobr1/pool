@@ -3,7 +3,7 @@ import * as api from '../api.js';
 import { html, openSheet, toast, $ } from '../ui.js';
 import { icons } from '../icons.js';
 import { money, when, norm, plural, duration } from '../format.js';
-import { store, appbar, poll, isAdmin } from '../store.js';
+import { store, appbar, pageHead, poll, isAdmin } from '../store.js';
 import { balanceInfo, addFicha, undoItems, countsText } from './shared.js';
 
 let lastQuery = '';
@@ -14,15 +14,17 @@ export function mount(root, { navigate }) {
   let error = null;
   const inFlight = new Set(); // cuentas con un "+ Ficha" esperando respuesta
 
+  const firstName = (store.user.displayName || '').split(/\s+/)[0];
   root.innerHTML = html`
-    ${appbar({ title: 'Cuentas abiertas', sub: store.settings.businessName })}
+    ${appbar({ title: 'Cuentas abiertas' })}
     <main class="view">
+      ${pageHead({ kicker: firstName ? `Hola, ${firstName}` : '', title: 'Cuentas abiertas', id: 'acc-count', sub: '' })}
       <div id="shift-banner"></div>
       <div class="search" role="search">
         ${icons.search}
-        <input class="input" id="q" type="search" placeholder="Buscar por nombre o mesa" autocomplete="off" enterkeyhint="search" aria-label="Buscar cuenta por nombre o mesa" value="${lastQuery}">
+        <input class="input" id="q" type="search" placeholder="Buscar nombre o mesa" autocomplete="off" enterkeyhint="search" aria-label="Buscar cuenta por nombre o mesa" value="${lastQuery}">
       </div>
-      <div id="list" class="list grid-2" aria-live="polite"><div class="empty"><div class="spinner" style="margin:auto"></div></div></div>
+      <div id="list" class="list grid-2" aria-live="polite"><div class="loading"><div class="spinner"></div>Cargando cuentas…</div></div>
     </main>
     <div class="dock"><div class="dock-inner">
       <button class="btn btn-primary btn-lg btn-block" id="new-acc">${icons.plus} Nueva cuenta</button>
@@ -30,8 +32,10 @@ export function mount(root, { navigate }) {
 
   const listEl = $('#list', root);
   const qEl = $('#q', root);
+  const countEl = $('#acc-count', root);
 
   function render() {
+    countEl.textContent = accounts ? (accounts.length ? `${plural(accounts.length, 'cuenta activa', 'cuentas activas')}` : 'Ninguna cuenta activa') : (error ? '' : 'Cargando…');
     const bannerEl = $('#shift-banner', root);
     bannerEl.innerHTML = !shift && accounts ? html`<div class="banner warn">${icons.clock}
       <div class="grow">No hay turno abierto. Se abrirá solo con la primera carga, cobro o cierre de cuenta.</div>
@@ -46,12 +50,12 @@ export function mount(root, { navigate }) {
 
     if (error && !accounts) {
       listEl.innerHTML = html`<div class="empty">${icons.alert}<p class="big">No se pudieron cargar las cuentas</p>
-        <p>${error}</p><p style="margin-top:14px"><button class="btn" id="reload">${icons.refresh} Reintentar</button></p></div>`.s;
+        <p>${error}</p><button class="btn" id="reload">${icons.refresh} Reintentar</button></div>`.s;
       return;
     }
     if (!accounts) return;
     if (accounts.length === 0) {
-      listEl.innerHTML = html`<div class="empty">${icons.ball}
+      listEl.innerHTML = html`<div class="empty">${icons.ball8}
         <p class="big">No hay cuentas abiertas</p>
         <p>Cuando llegue alguien, tocá <strong>Nueva cuenta</strong>: alcanza con un nombre.</p></div>`.s;
       return;
@@ -59,7 +63,7 @@ export function mount(root, { navigate }) {
     const q = norm(qEl.value);
     const shown = q ? accounts.filter((a) => norm(a.name).includes(q) || norm(a.table).includes(q) || norm(`mesa ${a.table}`).includes(q)) : accounts;
     if (shown.length === 0) {
-      listEl.innerHTML = html`<div class="empty"><p class="big">Sin resultados para “${qEl.value}”</p>
+      listEl.innerHTML = html`<div class="empty">${icons.search}<p class="big">Sin resultados para “${qEl.value}”</p>
         <p>Probá con otro nombre o número de mesa.</p></div>`.s;
       return;
     }
@@ -71,19 +75,14 @@ export function mount(root, { navigate }) {
     return html`<article class="card acc-card">
       <a class="acc-main" href="#/cuenta/${a.id}">
         <div class="acc-top"><span class="acc-name">${a.name}</span>
-          ${a.table ? html`<span class="chip chip-table">Mesa ${a.table}</span>` : ''}</div>
-        <div class="acc-meta">
-          <span>Desde ${when(a.openedAt)} · <span data-since="${a.openedAt}">${duration(a.openedAt)}</span></span>
-        </div>
-        <div class="acc-money">
-          <div class="tot">
-            <div>${countsText(a)}</div>
-            <div>Total <strong class="num">${money(a.consumedCents)}</strong>${a.paidCents ? html` · Pagó <span class="num">${money(a.paidCents)}</span>` : ''}</div>
-          </div>
-          <div class="balance ${b.cls}"><span class="lbl">${b.label}</span><span class="amt">${b.amount}</span></div>
+          ${a.table ? html`<span class="badge-table">Mesa ${a.table}</span>` : ''}<span class="chev" aria-hidden="true">${icons.chevron}</span></div>
+        <div class="acc-meta">${countsText(a)} · ${when(a.openedAt)} · <span data-since="${a.openedAt}">${duration(a.openedAt)}</span>${a.paidCents ? html` · pagó ${money(a.paidCents)}` : ''}</div>
+        <div class="acc-foot">
+          <span class="pill ${b.cls}">${b.short}</span>
+          <span class="acc-amt ${b.cls}" aria-label="${b.label}: ${b.amount}">${b.amount}</span>
         </div>
       </a>
-      <button class="acc-quick" data-ficha="${a.id}" aria-label="Agregar una ficha a ${a.name}" ${inFlight.has(a.id) ? 'aria-busy="true"' : ''}>${icons.plus}<span>Ficha</span></button>
+      <button class="acc-quick" data-ficha="${a.id}" aria-label="Agregar una ficha a ${a.name}" ${inFlight.has(a.id) ? 'aria-busy="true"' : ''}>${icons.ball8}<span>+ Ficha</span></button>
     </article>`.s;
   }
 

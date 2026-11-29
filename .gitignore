@@ -5,6 +5,8 @@ backups/
 *.sqlite-wal
 *.sqlite-shm
 .env
+.env.*
+!.env.example
 
 # Configuración local de herramientas
 .claude/
