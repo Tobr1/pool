@@ -43,6 +43,10 @@ El repositorio ya trae `vercel.json` y la función `api/index.js`: Vercel sirve 
 
 Las tablas se crean solas la primera vez que la app se conecta. En Vercel no se usa `data/`: todo queda en Supabase.
 
+La API corre en São Paulo (`"regions": ["gru1"]` en `vercel.json`), cerca de la base de Supabase (`sa-east-1`). Si la base estuviera en otra región, cambiá ese valor por la región de Vercel más cercana.
+
+Una variable nueva en Vercel recién se aplica en el **próximo despliegue**: después de cargarla, hacé *Redeploy*.
+
 ## Base de datos y primer acceso
 
 No hay que crear tablas a mano: se crean (y se actualizan) solas al arrancar.
