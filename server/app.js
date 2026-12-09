@@ -8,6 +8,7 @@ import { COOKIE, userFromToken } from './auth.js';
 import { registerRoutes } from './routes.js';
 import { HttpError } from './util.js';
 import { BRAND } from '../public/js/brand.js';
+import { TRIAL_ENDED_MESSAGE, isTrialEnded } from './trial.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = path.join(ROOT, 'public');
@@ -230,6 +231,10 @@ export function createApp({ db: dbOpts, demo = false, log = console.log, trustPr
       }
 
       await ensureReady();
+      // Prueba gratuita finalizada: no se puede ingresar ni operar (los datos quedan guardados).
+      if (pathname !== '/api/bootstrap' && await isTrialEnded(ctx.db)) {
+        throw new HttpError(403, TRIAL_ENDED_MESSAGE, 'trial_ended');
+      }
       const token = parseCookies(req.headers.cookie)[COOKIE];
       const user = await userFromToken(ctx.db, token);
       if (r.opts.auth !== 'none' && !user) throw new HttpError(401, 'Tu sesión terminó. Volvé a ingresar.', 'unauthenticated');

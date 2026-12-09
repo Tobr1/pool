@@ -594,6 +594,9 @@ body.offline .sheet.page { padding-top: var(--net-h); }
 .auth-card { padding: 20px 18px 18px; }
 .auth-card h1 { font-family: var(--serif); font-size: 1.7rem; color: var(--green); margin-bottom: 4px; }
 .auth-card p.lead { color: var(--text-2); margin-bottom: 18px; }
+.auth-card.trial-ended { text-align: center; border-color: var(--gold); padding: 26px 20px; }
+.auth-card.trial-ended h1 { color: var(--bordo); margin-bottom: 10px; }
+.auth-card.trial-ended p.lead { margin-bottom: 8px; }
 
 /* ---------- 19. Resumen para el cliente ---------- */
 .ticket {

@@ -13,7 +13,7 @@ export class ApiError extends Error {
   }
 }
 
-const listeners = { unauthorized: [], online: [] };
+const listeners = { unauthorized: [], online: [], trial_ended: [] };
 export const on = (ev, fn) => listeners[ev].push(fn);
 let online = true;
 
@@ -57,6 +57,7 @@ export async function api(method, path, body, { timeout = 15000 } = {}) {
   try { data = await res.json(); } catch { /* respuesta sin cuerpo */ }
   if (!res.ok) {
     if (res.status === 401 && data?.code === 'unauthenticated') listeners.unauthorized.forEach((fn) => fn());
+    if (res.status === 403 && data?.code === 'trial_ended') listeners.trial_ended.forEach((fn) => fn(data));
     throw new ApiError(res.status, data?.code ?? 'error', data?.message ?? `Error del servidor (${res.status})`, data);
   }
   return data;

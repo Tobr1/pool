@@ -612,6 +612,28 @@ test('R11. Copiar los datos de la base SQLite anterior', async () => {
   fs.rmSync(d3, { recursive: true, force: true });
 });
 
+test('R12. Fin de la prueba gratuita: nadie ingresa ni opera, y se puede revertir', async () => {
+  const { setMeta } = await import('../server/db.js');
+  await setMeta(app.db, 'trial_ended', '1');
+  try {
+    const b = (await owner.get('/bootstrap')).data;
+    assert.equal(b.trialEnded, true);
+    assert.equal(b.user, null, 'no expone la sesión');
+    assert.match(b.message, /Finalizó la prueba gratuita/);
+    const login = await owner.post('/login', { username: 'rocio', password: 'secreto1' });
+    assert.equal(login.status, 403);
+    assert.equal(login.data.code, 'trial_ended');
+    const acc = await employee.get('/accounts');
+    assert.equal(acc.status, 403, 'una sesión abierta tampoco puede operar');
+    assert.equal(acc.data.code, 'trial_ended');
+    assert.equal((await employee.post('/accounts', { requestId: newId(), name: 'X' })).status, 403);
+  } finally {
+    await setMeta(app.db, 'trial_ended', '0');
+  }
+  assert.equal((await employee.get('/accounts')).status, 200, 'al revertir vuelve a funcionar');
+  assert.equal((await owner.get('/bootstrap')).data.trialEnded, undefined);
+});
+
 test('Fechas: el día local de Tucumán empieza a las 03:00 UTC', () => {
   const [from, to] = zonedDayRange('2026-11-25');
   assert.equal(new Date(from).toISOString(), '2026-11-25T03:00:00.000Z');

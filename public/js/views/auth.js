@@ -7,6 +7,18 @@ import { parseMoney } from '../format.js';
 
 const brandBlock = (tagline) => html`<div class="auth-brand">${brandLockup()}<p class="tagline">${tagline}</p></div>`;
 
+/** Prueba gratuita finalizada: solo el aviso, sin formulario de ingreso. */
+export function renderTrialEnded(app) {
+  app.innerHTML = html`<main class="auth">
+      ${brandBlock('Cuentas del local')}
+      <section class="card auth-card trial-ended" role="alert">
+        <h1>Finalizó la prueba gratuita</h1>
+        <p class="lead">El acceso a la app está pausado. Los datos del local quedan guardados.</p>
+        <p class="hint">Para seguir usándola, comunicate con nosotros.</p>
+      </section>
+    </main>`.s;
+}
+
 export function renderLogin(app, onDone) {
   app.innerHTML = html`${store.demo ? html`<div class="demo-ribbon">MODO DEMO · usuarios: rocio / demo1234 · empleado / demo1234</div>` : ''}
     <main class="auth">

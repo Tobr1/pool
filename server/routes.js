@@ -5,6 +5,7 @@ import {
 } from './auth.js';
 import { sha256 } from './util.js';
 import { BRAND } from '../public/js/brand.js';
+import { TRIAL_ENDED_MESSAGE, isTrialEnded } from './trial.js';
 import {
   accountDetail, bumpVersion, closingSnapshot, collectedForList, currentShift, defaultFicha, ensureShift, getAccount,
   listOpenAccounts, openAccountsPending, productDto, requireOpen, searchClosedAccounts, shiftDto, shiftReport, totalsFor,
@@ -35,6 +36,11 @@ export function registerRoutes(r, ctx) {
   // ---------- Acceso ----------
 
   r.get('/api/bootstrap', { auth: 'none' }, async ({ user }) => {
+    if (await isTrialEnded(db)) {
+      // Prueba gratuita finalizada: la app solo muestra el aviso.
+      return { trialEnded: true, message: TRIAL_ENDED_MESSAGE, needsSetup: false, demo: ctx.demo, user: null,
+        settings: { businessName: await getMeta(db, 'business_name', BRAND.name) } };
+    }
     const base = {
       needsSetup: (await countUsers(db)) === 0,
       demo: ctx.demo,

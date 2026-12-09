@@ -12,7 +12,7 @@ import * as historyView from './views/history.js';
 import * as productsView from './views/products.js';
 import * as usersView from './views/users.js';
 import * as auditView from './views/audit.js';
-import { renderLogin, renderSetup } from './views/auth.js';
+import { renderLogin, renderSetup, renderTrialEnded } from './views/auth.js';
 
 const app = document.getElementById('app');
 
@@ -197,6 +197,17 @@ api.on('unauthorized', () => {
   renderLogin(app, onLoggedIn);
 });
 
+// Si la prueba termina con la app abierta, la próxima operación muestra el aviso.
+api.on('trial_ended', () => {
+  store.user = null;
+  closeAllSheets();
+  window.removeEventListener('hashchange', route);
+  try { cleanup?.(); } catch { /* vista anterior */ }
+  cleanup = null;
+  document.body.className = '';
+  renderTrialEnded(app);
+});
+
 function onLoggedIn(user) {
   store.user = user;
   start();
@@ -215,6 +226,7 @@ async function boot() {
     store.settings = b.settings;
     store.ficha = b.ficha;
     document.title = `${brandName()} · ${BRAND.appName}`;
+    if (b.trialEnded) { renderTrialEnded(app); return; }
     if (b.needsSetup) { renderSetup(app, onLoggedIn); return; }
     if (!b.user) { renderLogin(app, onLoggedIn); return; }
     store.user = b.user;
