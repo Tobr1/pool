@@ -8,6 +8,9 @@ import path from 'node:path';
 import { createApp } from '../server/app.js';
 import { zonedDayRange } from '../server/util.js';
 
+// Las pruebas ejercitan la app activa: se ignora el interruptor de fin de prueba (ver server/trial.js).
+process.env.TRIAL_ENDED = '0';
+
 // Base Postgres embebida (PGlite) en una carpeta temporal: reiniciar el servidor conserva los datos.
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pool-test-'));
 const dataDir = path.join(dir, 'pg');
@@ -632,6 +635,32 @@ test('R12. Fin de la prueba gratuita: nadie ingresa ni opera, y se puede reverti
   }
   assert.equal((await employee.get('/accounts')).status, 200, 'al revertir vuelve a funcionar');
   assert.equal((await owner.get('/bootstrap')).data.trialEnded, undefined);
+});
+
+test('R13. Fin de prueba forzado (código o TRIAL_ENDED=1) funciona aunque la base no responda', async () => {
+  // Base inalcanzable a propósito
+  const broken = createApp({ db: { url: 'postgresql://x:y@127.0.0.1:1/none?sslmode=disable' }, log: () => {} });
+  broken.ready.catch(() => {});
+  await new Promise((r) => broken.listen(0, '127.0.0.1', r));
+  const u = `http://127.0.0.1:${broken.server.address().port}`;
+  const H = { 'Content-Type': 'application/json', 'X-Requested-With': 'pool-app' };
+  process.env.TRIAL_ENDED = '1';
+  try {
+    const b = await (await fetch(`${u}/api/bootstrap`, { headers: H })).json();
+    assert.equal(b.trialEnded, true);
+    const login = await fetch(`${u}/api/login`, { method: 'POST', headers: H, body: JSON.stringify({ username: 'a', password: 'b' }) });
+    assert.equal(login.status, 403);
+    assert.equal((await login.json()).code, 'trial_ended');
+    assert.equal((await fetch(`${u}/manifest.webmanifest`)).status, 200);
+    // La demo nunca se bloquea
+    const { app: demoApp } = await freshApp({ demo: true });
+    const db2 = await (await fetch(`http://127.0.0.1:${demoApp.server.address().port}/api/bootstrap`, { headers: H })).json();
+    assert.equal(db2.trialEnded, undefined);
+    await demoApp.close();
+  } finally {
+    process.env.TRIAL_ENDED = '0';
+    await new Promise((r) => broken.server.close(r));
+  }
 });
 
 test('Fechas: el día local de Tucumán empieza a las 03:00 UTC', () => {

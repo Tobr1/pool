@@ -36,7 +36,7 @@ export function registerRoutes(r, ctx) {
   // ---------- Acceso ----------
 
   r.get('/api/bootstrap', { auth: 'none' }, async ({ user }) => {
-    if (await isTrialEnded(db)) {
+    if (!ctx.demo && await isTrialEnded(db)) {
       // Prueba gratuita finalizada: la app solo muestra el aviso.
       return { trialEnded: true, message: TRIAL_ENDED_MESSAGE, needsSetup: false, demo: ctx.demo, user: null,
         settings: { businessName: await getMeta(db, 'business_name', BRAND.name) } };

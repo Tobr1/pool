@@ -8,7 +8,7 @@ import { COOKIE, userFromToken } from './auth.js';
 import { registerRoutes } from './routes.js';
 import { HttpError } from './util.js';
 import { BRAND } from '../public/js/brand.js';
-import { TRIAL_ENDED_MESSAGE, isTrialEnded } from './trial.js';
+import { TRIAL_ENDED_MESSAGE, isTrialEnded, trialEndedFixed } from './trial.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUBLIC = path.join(ROOT, 'public');
@@ -165,8 +165,8 @@ export function createApp({ db: dbOpts, demo = false, log = console.log, trustPr
   });
 
   /** Manifiesto de la app instalable, con el nombre del local y los colores de marca. */
-  async function sendManifest(req, res) {
-    const name = await getMeta(ctx.db, 'business_name', BRAND.name);
+  async function sendManifest(req, res, fixedName = null) {
+    const name = fixedName ?? await getMeta(ctx.db, 'business_name', BRAND.name);
     const body = JSON.stringify({
       name: `${name} · ${BRAND.appName}`,
       short_name: name.slice(0, 12),
@@ -205,13 +205,26 @@ export function createApp({ db: dbOpts, demo = false, log = console.log, trustPr
       pathname = viaRewrite === 'manifest' ? '/manifest.webmanifest' : `/api/${viaRewrite.replace(/^\/+/, '')}`;
       url.searchParams.delete('__path');
     }
+    // Prueba gratuita finalizada por código o variable: se responde sin tocar la base (puede no estar disponible).
+    const blocked = !demo && trialEndedFixed();
     if (!pathname.startsWith('/api/')) {
       if (req.method !== 'GET' && req.method !== 'HEAD') { sendText(res, 405, 'Método no permitido'); return; }
-      if (pathname === '/manifest.webmanifest') { await ensureReady(); await sendManifest(req, res); return; }
+      if (pathname === '/manifest.webmanifest') {
+        if (!blocked) await ensureReady();
+        await sendManifest(req, res, blocked ? BRAND.name : null);
+        return;
+      }
       serveStatic(req, res, pathname);
       return;
     }
     try {
+      if (blocked) {
+        if (pathname === '/api/bootstrap') {
+          sendJson(res, 200, { trialEnded: true, message: TRIAL_ENDED_MESSAGE, needsSetup: false, demo, user: null, settings: { businessName: BRAND.name } });
+          return;
+        }
+        throw new HttpError(403, TRIAL_ENDED_MESSAGE, 'trial_ended');
+      }
       const found = router.match(req.method, pathname);
       if (!found) throw new HttpError(404, 'Ruta inexistente', 'not_found');
       if (found.methodNotAllowed) throw new HttpError(405, 'Método no permitido', 'method');
@@ -232,7 +245,7 @@ export function createApp({ db: dbOpts, demo = false, log = console.log, trustPr
 
       await ensureReady();
       // Prueba gratuita finalizada: no se puede ingresar ni operar (los datos quedan guardados).
-      if (pathname !== '/api/bootstrap' && await isTrialEnded(ctx.db)) {
+      if (!demo && pathname !== '/api/bootstrap' && await isTrialEnded(ctx.db)) {
         throw new HttpError(403, TRIAL_ENDED_MESSAGE, 'trial_ended');
       }
       const token = parseCookies(req.headers.cookie)[COOKIE];
